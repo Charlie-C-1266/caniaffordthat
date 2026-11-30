@@ -177,6 +177,20 @@ describe('deriveResult', () => {
       expect(result?.fits).toBe(false)
       expect(result?.isAffordable).toBe(false)
     })
+
+    // The standard finance term slider (FINANCE_TERM_RANGE) starts at 1, so a
+    // one-month plan is reachable from the UI and the subheadline has to say
+    // "1 month", not "1 months" (#352). 2 is the plural boundary just above
+    // it, and 60 is the slider's own maximum.
+    it.each([
+      [1, 'Financing £1,200 at 0% APR over 1 month.'],
+      [2, 'Financing £1,200 at 0% APR over 2 months.'],
+      [60, 'Financing £1,200 at 0% APR over 60 months.'],
+    ])('writes the term in the singular at 1 month and the plural above it (term=%i)', (term, expected) => {
+      const result = deriveResult(makeState({ mode: 'monthly', itemPrice: '1200', takeHome: '2500', term, growth: 0 }))
+      expect(result?.subheadline).toBe(expected)
+      expect(result?.subheadline).not.toContain('1 months')
+    })
   })
 
   describe('emergency fund', () => {
