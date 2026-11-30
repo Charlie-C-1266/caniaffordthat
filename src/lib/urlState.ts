@@ -1,6 +1,6 @@
 import { DEFAULT_STATE } from '../state/defaults'
 import { GOALS } from './goals'
-import { num } from './calculations'
+import { goalMonthsCeiling, num } from './calculations'
 import { isMoneyValue, sanitiseItemName } from './fields'
 import { OFFERED_PENSION_ARRANGEMENTS, STUDENT_LOAN_PLANS, payProfileOf, takeHomeFor } from './payProfile'
 import { TERM_RANGES } from './vehicle'
@@ -66,32 +66,49 @@ export const STRING_FIELDS = [
  * `rate=-5`) or between its steps (`pensionPercent=5.1234567`) — is pulled
  * onto the matching UI control's own grid rather than trusted. The bounds and
  * steps come from sliderRanges.ts, the same ranges the sliders use.
- * `goalMonths` has no upper bound because the goal-date field itself accepts
- * any future date, but it is still a whole number of months.
+ *
+ * `goalMonths` has no slider — the goal-date field produces it — so its
+ * bounds come from what that field can express: next month at the floor, and
+ * December 9999 at the ceiling (`goalMonthsCeiling`). Its ceiling counts from
+ * today, so it is resolved per hydration rather than frozen in this table;
+ * see `numberFields` below.
  *
  * `growth` and `term` each drive more than one slider, so they're held here to
  * the widest of their sliders and narrowed to the one the shared goal and mode
  * actually show, once those are known (see the end of `hydrateStateFromUrl`).
  */
-const NUMBER_FIELDS: readonly {
+interface NumberField {
   key: 'rate' | 'growth' | 'goalMonths' | 'term' | 'coverMonths' | 'vehicleAge' | 'pensionPercent'
   min: number
   max?: number
   step: number
-}[] = [
-  { key: 'rate', ...SAVE_RATE_RANGE },
-  { key: 'growth', ...APR_RANGE }, // the wider of the two interest sliders
-  { key: 'goalMonths', min: 1, step: 1 }, // goal-date floor is next month, in whole months
-  {
-    key: 'term',
-    min: 1,
-    max: Math.max(FINANCE_TERM_RANGE.max, ...Object.values(TERM_RANGES).map((range) => range.max)),
-    step: 1, // every term slider, standard and per vehicle method, is in whole months
-  },
-  { key: 'coverMonths', ...COVER_MONTHS_RANGE },
-  { key: 'vehicleAge', ...VEHICLE_AGE_RANGE },
-  { key: 'pensionPercent', ...PENSION_PERCENT_RANGE },
-]
+}
+
+/**
+ * Built per call rather than held as a module constant, because
+ * `goalMonthsCeiling()` counts months from the current one: a table frozen at
+ * import would still carry January's ceiling in February, and a long-lived
+ * tab would drift further each month. Everything else here is static, and
+ * rebuilding seven small objects costs nothing next to parsing a URL.
+ */
+function numberFields(): readonly NumberField[] {
+  return [
+    { key: 'rate', ...SAVE_RATE_RANGE },
+    { key: 'growth', ...APR_RANGE }, // the wider of the two interest sliders
+    // Goal-date floor is next month; ceiling is December 9999, the last month
+    // the MM-YYYY field can express. Whole months either way.
+    { key: 'goalMonths', min: 1, max: goalMonthsCeiling(), step: 1 },
+    {
+      key: 'term',
+      min: 1,
+      max: Math.max(FINANCE_TERM_RANGE.max, ...Object.values(TERM_RANGES).map((range) => range.max)),
+      step: 1, // every term slider, standard and per vehicle method, is in whole months
+    },
+    { key: 'coverMonths', ...COVER_MONTHS_RANGE },
+    { key: 'vehicleAge', ...VEHICLE_AGE_RANGE },
+    { key: 'pensionPercent', ...PENSION_PERCENT_RANGE },
+  ]
+}
 
 /** Pulls a value into a slider's bounds. */
 const clampTo = (value: number, { min, max }: Pick<SliderRange, 'min' | 'max'>) => Math.min(max, Math.max(min, value))
@@ -219,7 +236,7 @@ export function buildShareParams(state: CalculatorState): URLSearchParams {
   params.set('pensionArrangement', state.pensionArrangement)
   params.set('pensionMode', state.pensionMode)
   for (const field of STRING_FIELDS) params.set(field, state[field])
-  for (const { key } of NUMBER_FIELDS) params.set(key, String(state[key]))
+  for (const { key } of numberFields()) params.set(key, String(state[key]))
   return params
 }
 
@@ -294,7 +311,7 @@ export function hydrateStateFromUrl(search: string): CalculatorState {
     else state[field] = isMoneyValue(value) ? value.trim() : DEFAULT_STATE[field]
   }
 
-  for (const field of NUMBER_FIELDS) {
+  for (const field of numberFields()) {
     const raw = params.get(field.key)?.trim()
     // A missing, blank or unparseable param leaves DEFAULT_STATE[field.key]
     // alone. See NUMERIC_PARAM above for why `Number()` alone isn't enough.
