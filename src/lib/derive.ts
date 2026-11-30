@@ -155,6 +155,9 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     essentialSpend,
     regularSaving,
     takeHome,
+    // The gap spareCashOf floors away, so the copy can name why there is
+    // nothing to save from rather than guessing at the timeline (#356).
+    outgoingsShortfall: Math.max(0, committedSpend - takeHome),
     isFeasible,
     fits,
     isGoal,

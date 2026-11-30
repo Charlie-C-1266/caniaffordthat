@@ -32,6 +32,13 @@ interface CopyContext {
   /** What the user already saves each month — the reversible headroom behind the pause hints. */
   regularSaving: number
   takeHome: number
+  /**
+   * How far committed outgoings overshoot take-home pay, floored at 0 — the
+   * figure `spareCashOf` throws away when it floors spare cash at £0. It is
+   * what tells "there is nothing to save from" apart from "the plan is too
+   * slow", which otherwise reach the same infeasible branch (#356).
+   */
+  outgoingsShortfall: number
   isFeasible: boolean
   fits: boolean
   /** Emergency fund only: goal-date sub-mode vs the open-ended "how long" one. */
@@ -197,11 +204,15 @@ function emergencyCopy(c: CopyContext): ResultCopy {
     }
   } else {
     isAffordable = c.isFeasible && c.months <= AFFORDABILITY_MONTHS_CAP
-    verdictSub = !c.isFeasible
-      ? `Set aside whatever you can each month — even ${fmt(c.essentialSpend)} (a 1-month cushion) is a solid first milestone.`
-      : c.months > AFFORDABILITY_MONTHS_CAP
-        ? `The full ${c.coverMonths}-month fund is a way off — start with a 1-month cushion of ${fmt(c.essentialSpend)} as your first milestone.`
-        : `Saving ${fmt(c.contribution)}/month, you'll have your cushion by ${addMonths(c.months)}.`
+    verdictSub = hasNothingToSaveFrom(c)
+      ? // The fund's voice, and the cushion kept as something to aim at
+        // rather than something to set aside out of money that isn't there.
+        `${noSpareCashCause(c.outgoingsShortfall)} A 1-month cushion of ${fmt(c.essentialSpend)} is the first target once there is.`
+      : !c.isFeasible
+        ? `Set aside whatever you can each month — even ${fmt(c.essentialSpend)} (a 1-month cushion) is a solid first milestone.`
+        : c.months > AFFORDABILITY_MONTHS_CAP
+          ? `The full ${c.coverMonths}-month fund is a way off — start with a 1-month cushion of ${fmt(c.essentialSpend)} as your first milestone.`
+          : `Saving ${fmt(c.contribution)}/month, you'll have your cushion by ${addMonths(c.months)}.`
   }
 
   return {
@@ -232,6 +243,39 @@ function cushionFitSub(c: CopyContext): string {
   }
 }
 
+/**
+ * Why there is nothing to save from, when committed outgoings have already
+ * taken all of the take-home pay.
+ *
+ * Both infeasible paths — the standard duration flow and the emergency fund's
+ * — used to answer this with advice the user cannot act on: "Increase how much
+ * you save each month" when the slider is a percentage of £0, or "set aside
+ * £1,200" to someone with nothing spare (#356). The budget is the thing to
+ * act on, and nothing else on the result screen says so: the breakdown reads
+ * "SPARE CASH £0" and the donut's centre reads 0%, neither of which names the
+ * gap.
+ *
+ * `outgoingsShortfall` is the gap `spareCashOf` discards when it floors spare
+ * cash, so an exact tie is distinguishable from an overshoot and gets its own
+ * sentence rather than "£0 more than your take-home pay".
+ */
+function noSpareCashCause(outgoingsShortfall: number): string {
+  return outgoingsShortfall > 0
+    ? `Your outgoings are ${fmt(outgoingsShortfall)}/month more than your take-home pay, so there's nothing left to save from. Trimming them, or a higher take-home, is the first step.`
+    : "Your outgoings use all of your take-home pay, so there's nothing left to save from."
+}
+
+/**
+ * Whether the plan is stuck because the budget leaves nothing, rather than
+ * because the timeline is too long or nothing was typed in. Only `percent`
+ * mode can reach it with a positive rate — a share of £0 is £0 — but it is
+ * written from the result rather than the rate mode, so a £0 fixed amount on
+ * an over-committed budget is answered by the budget too.
+ */
+function hasNothingToSaveFrom(c: CopyContext): boolean {
+  return !c.isFeasible && c.spareCash === 0
+}
+
 /** Saving up, "how long will it take?" — the share-of-spare-cash flow. */
 function durationCopy(c: CopyContext): ResultCopy {
   const isAffordable = c.isFeasible && c.months <= AFFORDABILITY_MONTHS_CAP
@@ -241,11 +285,13 @@ function durationCopy(c: CopyContext): ResultCopy {
     // feasible plan always has at least one month to name.
     headline: c.isFeasible ? `${monthsLabel(c.months)} — ${addMonths(c.months)}` : '',
     subheadline: c.isFeasible ? `Saving ${fmt(c.contribution)}/month, you'll reach ${fmt(c.grossTarget)} by then.` : '',
-    verdictSub: !c.isFeasible
-      ? 'Increase how much you save each month, or lower the price.'
-      : c.months > AFFORDABILITY_MONTHS_CAP
-        ? `That's over ${Math.round(AFFORDABILITY_MONTHS_CAP / 12)} years — try saving a bigger share each month.`
-        : `Saving ${fmt(c.contribution)}/month gets you there by ${addMonths(c.months)}.`,
+    verdictSub: hasNothingToSaveFrom(c)
+      ? noSpareCashCause(c.outgoingsShortfall)
+      : !c.isFeasible
+        ? 'Increase how much you save each month, or lower the price.'
+        : c.months > AFFORDABILITY_MONTHS_CAP
+          ? `That's over ${Math.round(AFFORDABILITY_MONTHS_CAP / 12)} years — try saving a bigger share each month.`
+          : `Saving ${fmt(c.contribution)}/month gets you there by ${addMonths(c.months)}.`,
     verdictText: withinReachVerdict(isAffordable),
     resultEyebrow: 'Time to save up',
   }

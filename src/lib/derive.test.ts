@@ -50,7 +50,10 @@ describe('deriveResult', () => {
       expect(result?.isFeasible).toBe(false)
       expect(result?.isAffordable).toBe(false)
       expect(result?.verdictText).toBe("No — that's a stretch.")
-      expect(result?.verdictSub).toMatch(/increase how much you save/i)
+      // Outgoings take exactly all of the pay, so the budget is the reason —
+      // "increase how much you save" would be a percentage of £0 (#356).
+      expect(result?.verdictSub).toBe("Your outgoings use all of your take-home pay, so there's nothing left to save from.")
+      expect(result?.verdictSub).not.toMatch(/increase how much you save/i)
     })
 
     it('is not affordable when feasible but the timeline exceeds 60 months', () => {
@@ -158,6 +161,134 @@ describe('deriveResult', () => {
       expect(deriveResult(state)?.requiredTakeHomeMonthly).toBeCloseTo(1800, 6)
       // The same plan for someone already saving £300 needs that much more.
       expect(deriveResult({ ...state, savingsMonthly: '300' })?.requiredTakeHomeMonthly).toBeCloseTo(2100, 6)
+    })
+  })
+
+  describe('an over-committed budget names itself as the cause (#356)', () => {
+    // With committed outgoings at or above take-home, spareCashOf floors spare
+    // cash at £0, so a share of it is £0 and monthsToSave returns Infinity.
+    // Both infeasible branches then gave advice nobody could act on: the
+    // saving slider is a percentage of £0, and the fund asked someone with
+    // nothing spare to set £1,200 aside.
+
+    /** The repro state: £2,500 sofa, £900 take-home, £1,200 housing. */
+    const overBudget = (overrides: Partial<CalculatorState> = {}) =>
+      makeState({
+        goalId: 'big',
+        mode: 'save',
+        saveFlavor: 'duration',
+        itemName: 'Sofa',
+        itemPrice: '2500',
+        takeHome: '900',
+        housing: '1200',
+        rate: 25,
+        ...overrides,
+      })
+
+    it.each([
+      ['% of spare cash', { rateMode: 'percent' } as const],
+      ['a £0 fixed amount', { rateMode: 'amount', monthlyAmount: '0' } as const],
+    ])('names the £300 shortfall in the standard flow, with %s', (_label, overrides) => {
+      const result = deriveResult(overBudget(overrides))!
+      expect(result.spareCash).toBe(0)
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toBe(
+        "Your outgoings are £300/month more than your take-home pay, so there's nothing left to save from. Trimming them, or a higher take-home, is the first step.",
+      )
+      expect(result.verdictSub).not.toMatch(/Increase how much you save/i)
+      // Unchanged, as the issue requires.
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.projection).toBeNull()
+    })
+
+    it.each([
+      ['% of spare cash', { rateMode: 'percent' } as const],
+      ['a blank fixed amount', { rateMode: 'amount', monthlyAmount: '' } as const],
+    ])('says outgoings use all of the pay when they exactly match it, with %s', (_label, overrides) => {
+      // The tie gets its own sentence rather than "£0/month more", which is
+      // the same contradiction #335 fixed elsewhere.
+      const result = deriveResult(overBudget({ takeHome: '1200', ...overrides }))!
+      expect(result.spareCash).toBe(0)
+      expect(result.verdictSub).toBe("Your outgoings use all of your take-home pay, so there's nothing left to save from.")
+      expect(result.verdictSub).not.toContain('£0')
+    })
+
+    it.each([
+      ['over budget', '1100', "Your outgoings are £100/month more than your take-home pay, so there's nothing left to save from."],
+      ['exactly on budget', '1200', 'Your outgoings use all of your take-home pay'],
+    ])('keeps the cushion as a target rather than something to set aside now (%s)', (_label, takeHome, expected) => {
+      const result = deriveResult(
+        makeState({ goalId: 'emergency', mode: 'save', saveFlavor: 'duration', takeHome, housing: '1200', coverMonths: 3 }),
+      )!
+      expect(result.spareCash).toBe(0)
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toContain(expected)
+      expect(result.verdictSub).toContain('A 1-month cushion of £1,200 is the first target once there is.')
+      // The advice that asked for money the user does not have.
+      expect(result.verdictSub).not.toContain('Set aside whatever you can')
+      expect(result.verdictSub).not.toContain('solid first milestone')
+      expect(result.verdictText).toBe('This one will take time.')
+    })
+
+    it('counts regular saving towards the outgoings that caused it', () => {
+      // £1,000 take-home, £800 essentials and £300/month of saving is a £100
+      // shortfall — committedOutgoingsOf is the figure spare cash is measured
+      // against, so it has to be the one quoted.
+      const result = deriveResult(overBudget({ takeHome: '1000', housing: '800', savingsMonthly: '300' }))!
+      expect(result.spareCash).toBe(0)
+      expect(result.verdictSub).toContain('£100/month more than your take-home pay')
+    })
+
+    it.each([
+      ['a pence-level shortfall', { takeHome: '1199.60', housing: '1200' }],
+      ['a large shortfall', { takeHome: '900', housing: '1200' }],
+      ['an exact tie', { takeHome: '1200', housing: '1200' }],
+    ])('leaves no NaN, Infinity or stray minus sign in the copy (%s)', (_label, overrides) => {
+      const result = deriveResult(overBudget(overrides))!
+      const copy = [result.headline, result.subheadline, result.verdictText, result.verdictSub].join(' ')
+      expect(copy).not.toMatch(/NaN|Infinity/)
+      expect(copy).not.toMatch(/-£|£-/)
+    })
+
+    it('still gives the generic advice when there is spare cash but the plan is too slow', () => {
+      // The case the generic wording is right for: £5 spare cash at 25% is
+      // £1.25/month towards £1,000,000, which never arrives inside 600 months.
+      const result = deriveResult(overBudget({ itemPrice: '1000000', takeHome: '1205', housing: '1200' }))!
+      expect(result.spareCash).toBe(5)
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toBe('Increase how much you save each month, or lower the price.')
+    })
+
+    it('still gives the generic advice for a £0 fixed amount when there is spare cash', () => {
+      const result = deriveResult(overBudget({ takeHome: '2000', housing: '0', rateMode: 'amount', monthlyAmount: '0' }))!
+      expect(result.spareCash).toBe(2000)
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toBe('Increase how much you save each month, or lower the price.')
+    })
+
+    it("still gives the fund's generic milestone advice when there is spare cash", () => {
+      // £1 spare cash at 25% is 25p/month towards a 12-month cushion of
+      // £23,988 — infeasible, but not because the budget leaves nothing.
+      const result = deriveResult(
+        makeState({ goalId: 'emergency', mode: 'save', saveFlavor: 'duration', takeHome: '2000', housing: '1999', coverMonths: 12 }),
+      )!
+      expect(result.spareCash).toBe(1)
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toContain('Set aside whatever you can each month')
+      expect(result.verdictSub).not.toContain('nothing left to save from')
+    })
+
+    it.each([
+      ['goal-date saving', { mode: 'save', saveFlavor: 'goal', goalMonths: 12 } as const],
+      ['finance', { mode: 'monthly', term: 12, growth: 0 } as const],
+    ])('leaves the %s flow on its own shortfall wording', (_label, overrides) => {
+      // Those flows always have a contribution, so they are never infeasible
+      // and must keep the "is £X more than your spare cash" sentence.
+      const result = deriveResult(overBudget(overrides))!
+      expect(result.isFeasible).toBe(true)
+      expect(result.verdictSub).toContain('more than your spare cash')
+      expect(result.verdictSub).not.toContain('nothing left to save from')
     })
   })
 
@@ -579,7 +710,7 @@ describe('deriveResult — infeasible and boundary plans', () => {
     expect(deriveResult(savingNothing())?.projection).toBeNull()
   })
 
-  it('marks an emergency fund with no spare cash infeasible and suggests a first milestone', () => {
+  it('marks an emergency fund with no spare cash infeasible and names the budget as the cause', () => {
     // Take-home exactly equals outgoings, so spare cash is £0 and the
     // share-of-spare-cash contribution is £0 — the fund is never reached.
     const result = deriveResult(
@@ -599,7 +730,13 @@ describe('deriveResult — infeasible and boundary plans', () => {
     // emergencyCopy's `if (c.isFeasible)` is skipped, so both stay empty.
     expect(result?.headline).toBe('')
     expect(result?.subheadline).toBe('')
-    expect(result?.verdictSub).toContain('solid first milestone')
+    // Outgoings take exactly all of the pay, so the fund names that rather
+    // than telling someone with nothing spare to set £1,000 aside (#356). The
+    // cushion is kept as the first target to work towards.
+    expect(result?.verdictSub).toBe(
+      "Your outgoings use all of your take-home pay, so there's nothing left to save from. A 1-month cushion of £1,000 is the first target once there is.",
+    )
+    expect(result?.verdictSub).not.toContain('Set aside whatever you can')
     expect(result?.verdictText).toBe('This one will take time.')
     expect(result?.verdictSub).not.toMatch(/NaN|Infinity/)
   })
