@@ -107,3 +107,26 @@ describe('commitmentFitSub', () => {
     expect(commitmentFitSub({ contribution: 500, spareCash: 600, takeHome: 10000, regularSaving: 0 })).toContain("it's tight")
   })
 })
+
+// #349: the "how long to save" flow used to decide affordability from its
+// timeline alone, so a typed fixed amount above spare cash read "Yes". It now
+// reuses this shared sentence rather than inventing its own, which is what
+// keeps it consistent with goal-date saving, finance and the vehicle flow.
+// durationCopy itself is exercised through deriveResult in derive.test.ts,
+// where the whole matrix of fixed-amount cases lives.
+describe('the shortfall sentence the duration flow now reuses (#349)', () => {
+  it('is the shared wording, for the figures in the issue', () => {
+    // £5,000/month typed against £2,000 spare cash on a £2,000 take-home.
+    expect(commitmentFitSub({ contribution: 5000, spareCash: 2000, takeHome: 2000, regularSaving: 0 })).toBe(
+      '£5,000/month is £3,000 more than your spare cash.',
+    )
+  })
+
+  it('still answers when outgoings leave no spare cash at all', () => {
+    // The £0-spare-cash case the issue calls out: a positive amount typed
+    // against nothing, which must not divide by the zero or read as a share.
+    const copy = commitmentFitSub({ contribution: 200, spareCash: 0, takeHome: 2000, regularSaving: 0 })
+    expect(copy).toBe('£200/month is £200 more than your spare cash.')
+    expect(copy).not.toMatch(/NaN|Infinity/)
+  })
+})
