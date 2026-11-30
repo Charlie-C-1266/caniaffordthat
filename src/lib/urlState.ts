@@ -145,6 +145,36 @@ function snapTo(value: number, { min, max = Infinity, step }: { min: number; max
   return Math.min(max, Math.max(min, snapped))
 }
 
+/**
+ * The shapes a numeric planning param is read from: an optional sign, digits
+ * with an optional fraction, and an optional exponent. Everything else falls
+ * back to the field's default, which is how the enum and money params already
+ * behave (`isMoneyValue` in fields.ts sets the same precedent).
+ *
+ * The gate exists because `Number()` is looser than it looks, in ways a link
+ * shouldn't be able to exploit (#337):
+ *
+ * - `Number('')` and `Number('   ')` are **0**, not `NaN`. 0 is finite, so a
+ *   truncated or hand-edited link (`?coverMonths=&rate=`) used to clamp up to
+ *   the slider's *minimum* — a 1-month cushion, a 1% saving rate, a 1-month
+ *   term — instead of leaving the default alone.
+ * - `Number('0x10')` is 16, a figure no slider's own value can be written as.
+ *
+ * A sign and an exponent are allowed because only the parsed number is kept:
+ * the slider is given `24`, never the `'+24'` the link carried, so neither
+ * form can make the control disagree with the maths. That is looser than
+ * `DISPLAYABLE_NUMBER` in fields.ts, which refuses `'+500'` for the money
+ * fields: those are stored as the string itself, and a number input handed
+ * `'+500'` shows blank.
+ *
+ * An explicit `0` and a negative value are still read and clamped to `min`:
+ * they name a figure, they're just out of range, and that's the clamp's job.
+ * Surrounding whitespace is trimmed off first, so `?term=%2012%20` is the 12
+ * it plainly means. `'1_000'` and `'Infinity'` are refused here; `'1e999'`
+ * passes the pattern but is caught by the `Number.isFinite` check below.
+ */
+const NUMERIC_PARAM = /^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/
+
 // `carouselIndex` is intentionally *not* shared: on load it's derived from
 // `goalId` so a link always focuses the shared goal, regardless of where the
 // sharer happened to leave the carousel.
@@ -282,7 +312,11 @@ export function hydrateStateFromUrl(search: string): CalculatorState {
   }
 
   for (const field of numberFields()) {
-    const value = Number(params.get(field.key) ?? NaN)
+    const raw = params.get(field.key)?.trim()
+    // A missing, blank or unparseable param leaves DEFAULT_STATE[field.key]
+    // alone. See NUMERIC_PARAM above for why `Number()` alone isn't enough.
+    if (raw === undefined || !NUMERIC_PARAM.test(raw)) continue
+    const value = Number(raw)
     if (Number.isFinite(value)) state[field.key] = snapTo(value, field)
   }
 

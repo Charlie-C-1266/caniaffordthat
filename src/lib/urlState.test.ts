@@ -285,10 +285,11 @@ describe("hydrateStateFromUrl — each slider's steps", () => {
     expect(hydrateStateFromUrl(`${link}NaN`).pensionPercent).toBe(DEFAULT_STATE.pensionPercent)
     expect(hydrateStateFromUrl(`${link}Infinity`).pensionPercent).toBe(DEFAULT_STATE.pensionPercent)
     expect(hydrateStateFromUrl(`${link}lots`).pensionPercent).toBe(DEFAULT_STATE.pensionPercent)
-    // An empty value and a vanishingly small one both parse as a finite 0, so
-    // they clamp to the floor rather than falling back. Snapping leaves the
-    // floor where it was, so both answers are the same as before #319.
-    expect(hydrateStateFromUrl(`${link}`).pensionPercent).toBe(PENSION_PERCENT_RANGE.min)
+    // An empty value used to parse as a finite 0 and clamp up to the floor;
+    // since #337 it falls back to the default like the enum and money params.
+    // A vanishingly small *figure* still clamps to the floor — it names a
+    // number, it is just below the range.
+    expect(hydrateStateFromUrl(`${link}`).pensionPercent).toBe(DEFAULT_STATE.pensionPercent)
     expect(hydrateStateFromUrl(`${link}1e-9`).pensionPercent).toBe(PENSION_PERCENT_RANGE.min)
     // Scientific notation that names an on-step value is honoured as written.
     expect(hydrateStateFromUrl(`${link}5e0`).pensionPercent).toBe(5)
@@ -339,6 +340,77 @@ describe("hydrateStateFromUrl — each slider's steps", () => {
     const capped = hydrateStateFromUrl(`${link}25.3`).growth
     expect(capped).toBe(SAVINGS_INTEREST_RANGE.max)
     expect(isOnStep(capped, SAVINGS_INTEREST_RANGE)).toBe(true)
+  })
+})
+
+describe('hydrateStateFromUrl — a numeric param that names no figure (#337)', () => {
+  // `Number('')` and `Number('   ')` are 0, not NaN, so a truncated or
+  // hand-edited link used to clamp *up* to the slider's minimum: a 1-month
+  // cushion, a 1% saving rate, a 1-month term. The enum and money params
+  // already fall back to the default; these now do too.
+
+  it.each(SNAP_GRIDS)('falls $param back to its default when the param is blank, not to the slider floor', ({ param, link }) => {
+    const fallback = hydrateStateFromUrl(link)[param] // the key absent altogether — unchanged behaviour
+    expect(fallback).toBe(DEFAULT_STATE[param])
+
+    for (const blank of ['', '%20%20', '+', '%09', '%0A%20']) {
+      expect(hydrateStateFromUrl(`${link}&${param}=${blank}`)[param]).toBe(fallback)
+    }
+  })
+
+  it.each(SNAP_GRIDS)('still reads an explicit 0 or a negative $param as a figure and clamps it to the floor', ({ param, grid, link }) => {
+    // The point of the fix is to tell "no value given" from "a value out of
+    // range". A real 0 must not be swallowed with the blanks.
+    for (const raw of ['0', '-0', '-5', '-999', '0.0']) {
+      expect(hydrateStateFromUrl(`${link}&${param}=${raw}`)[param]).toBe(grid.min)
+    }
+  })
+
+  it.each(SNAP_GRIDS)('trims surrounding whitespace off an otherwise valid $param', ({ param, grid, link }) => {
+    // `?term=%2012%20` plainly means 12, and `Number()` already trimmed it —
+    // the trim now happens explicitly, before the blank check.
+    const onStep = Number((grid.min + 2 * grid.step).toFixed(2))
+    expect(hydrateStateFromUrl(`${link}&${param}=%20${onStep}%20`)[param]).toBe(onStep)
+    expect(hydrateStateFromUrl(`${link}&${param}=%0A${onStep}%09`)[param]).toBe(onStep)
+  })
+
+  it.each(SNAP_GRIDS)('refuses a $param written in a form no slider value can take', ({ param, link }) => {
+    // `Number('0x10')` is 16 and `Number('1_000')` is NaN; `'Infinity'` and
+    // `'1e999'` are not finite. All four fall back to the default rather than
+    // loading a figure the control could not have produced.
+    for (const raw of ['0x10', '0b11', '1_000', 'Infinity', '-Infinity', '1e999', 'NaN', '12px', '1,200', '5.']) {
+      expect(hydrateStateFromUrl(`${link}&${param}=${raw}`)[param]).toBe(DEFAULT_STATE[param])
+    }
+  })
+
+  it('keeps a sign, an exponent or a bare leading point, each of which names a figure', () => {
+    expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&term=%2B24').term).toBe(24)
+    expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&term=2.4e1').term).toBe(24)
+    expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&growth=.5').growth).toBe(0.5)
+  })
+
+  it("lands a blank vehicle term on the method default, inside that method's own range", () => {
+    // `term` is the one numeric field whose range is narrowed after hydration,
+    // so a blank one has to come out inside TERM_RANGES[method] too.
+    for (const method of ['pcp', 'hp', 'loan'] as const) {
+      const state = hydrateStateFromUrl(`?goalId=car&vehicleMethod=${method}&itemPrice=15000&term=`)
+      expect(state.term).toBe(DEFAULT_STATE.term)
+      expect(state.term).toBeGreaterThanOrEqual(TERM_RANGES[method].min)
+      expect(state.term).toBeLessThanOrEqual(TERM_RANGES[method].max)
+    }
+  })
+
+  it('leaves the rest of a link intact when one numeric param is blank', () => {
+    // The repro from #337, with the money fields alongside: only the blank
+    // keys fall back, and nothing else is disturbed.
+    const state = hydrateStateFromUrl('?goalId=emergency&takeHome=2500&housing=800&coverMonths=&rate=&goalMonths=&term=')
+    expect(state.coverMonths).toBe(DEFAULT_STATE.coverMonths) // 3, not 1
+    expect(state.rate).toBe(DEFAULT_STATE.rate) // 25, not 1
+    expect(state.goalMonths).toBe(DEFAULT_STATE.goalMonths) // 12, not 1
+    expect(state.term).toBe(DEFAULT_STATE.term) // 12, not 1
+    expect(state.goalId).toBe('emergency')
+    expect(state.takeHome).toBe('2500')
+    expect(state.housing).toBe('800')
   })
 })
 

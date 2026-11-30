@@ -144,6 +144,30 @@ test.describe("a shared link cannot carry a value between a slider's steps", () 
   })
 })
 
+// #337: `Number('')` is 0, not NaN, so a blank numeric param used to be read
+// as a real zero and clamped *up* to the slider's minimum — a truncated link
+// quietly became a 1-month cushion, a 1% saving rate or a 1-month term. The
+// enum and money params already fall back to the default; these now do too.
+test.describe('a blank numeric param falls back to the default, not the slider floor', () => {
+  test('the repro link from #337 leaves the cover slider on the default 3 months', async ({ page }) => {
+    await page.goto('/?goalId=emergency&coverMonths=&takeHome=2000')
+
+    const slider = page.getByRole('slider', { name: 'Months of cover' })
+    await expect(slider).toHaveValue('3')
+    await expect(slider).toHaveAttribute('aria-valuetext', '3 months')
+    await expect(page.getByText('3 months', { exact: true }).first()).toBeVisible()
+    // The floor the bug landed on, so a regression is caught by name.
+    await expect(slider).not.toHaveValue('1')
+  })
+
+  test('a blank term and APR leave the finance sliders on their defaults', async ({ page }) => {
+    await page.goto('/?goalId=holiday&itemPrice=3000&takeHome=2500&mode=monthly&term=&growth=')
+
+    await expect(page.getByRole('slider', { name: 'Term length' })).toHaveValue('12')
+    await expect(page.getByRole('slider', { name: 'Interest rate (APR)' })).toHaveValue('0')
+  })
+})
+
 // #336: `goalMonths` had a floor but no ceiling, on the belief that the
 // goal-date field accepts any future date. It doesn't — MonthYearInput takes a
 // 7-character MM-YYYY — so a link with a huge figure made the result read
