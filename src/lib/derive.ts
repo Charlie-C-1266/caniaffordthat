@@ -59,10 +59,17 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   const goal = goalById(state.goalId)
   const isEmergency = goal?.kind === 'emergency'
   const isFinance = !isEmergency && state.mode === 'monthly'
+  // You cannot finance a cash buffer, so the fund is saving whatever `mode`
+  // says. Reading `state.mode === 'save'` directly left a gap: an emergency
+  // state carrying `mode: 'monthly'` matched no saving branch and fell into
+  // the finance one, which quoted a loan repayment under saving copy (#342).
+  // `hydrateStateFromUrl` no longer lets a link do that, and this makes the
+  // maths safe for any other path that builds state.
+  const isSave = isEmergency || state.mode === 'save'
   // The emergency fund is save-only but honours the same duration/goal-date
   // toggle as other saving goals, so its plan flavour follows saveFlavor too.
-  const isDuration = state.mode === 'save' && state.saveFlavor === 'duration'
-  const isGoal = state.mode === 'save' && state.saveFlavor === 'goal'
+  const isDuration = isSave && state.saveFlavor === 'duration'
+  const isGoal = isSave && state.saveFlavor === 'goal'
 
   const savings = num(state.savings)
   const essentialSpend = monthlyOutgoingsOf(state)

@@ -58,4 +58,29 @@ test.describe('emergency fund', () => {
     await expect(page.getByRole('heading', { name: /£[\d,]+\/mo/ })).toBeVisible()
     await expect(page.getByText(/reaches your cushion by December 2030/)).toBeVisible()
   })
+
+  test('a mode=monthly link shows the saving plan, not a finance quote (#342)', async ({ page }) => {
+    // The fund has `allowModeToggle: false`, so the UI can never put it in
+    // monthly mode — but a link could, and the result quoted a loan repayment
+    // (£292/month over 12 months, with APR and interest) under saving copy.
+    await page.goto(
+      '/?goalId=emergency&takeHome=2500&housing=1000&coverMonths=3&term=12&saveFlavor=duration&rate=25&mode=monthly&growth=30',
+    )
+    await page.getByRole('button', { name: 'Result', exact: true }).click()
+    await page.getByText('Copy result link').waitFor()
+
+    // £1,500 spare cash, 25% of it = £375/month towards the £3,000 cushion.
+    await expect(page.getByText('Time to build your fund')).toBeVisible()
+    // The figure appears twice — in the subheadline and in the verdict banner
+    // below it — which is itself the point: both now read as saving.
+    await expect(page.getByText(/Saving £375\/month, you'll have your 3-month cushion \(£3,000\) by then/)).toBeVisible()
+    await expect(page.getByTestId('verdict-banner').getByText(/Saving £375\/month/)).toBeVisible()
+
+    const body = await page.locator('body').innerText()
+    // None of the finance furniture belongs on this result.
+    expect(body, 'no finance quote').not.toContain('£292')
+    expect(body, 'no APR row').not.toContain('APR')
+    expect(body, 'no interest row').not.toContain('INTEREST')
+    expect(body, 'no financed amount').not.toContain('AMOUNT TO FINANCE')
+  })
 })
