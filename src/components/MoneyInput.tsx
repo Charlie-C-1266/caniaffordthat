@@ -1,12 +1,23 @@
 import { useState, type KeyboardEvent } from 'react'
-import { isNegativeMoney } from '../lib/fields'
+import { MONEY_MAX, isNegativeMoney } from '../lib/fields'
 
-// `min={0}` only affects the browser's validity styling — a typed or pasted
-// negative still lands in the value, and num() would then silently floor it
-// to 0 downstream, leaving the displayed figure disagreeing with the one the
-// calculations use. Clamp to "0" here so the two can never diverge. The rule
-// itself lives in lib/fields so a shared link is held to the same standard.
-const clampNegative = (raw: string): string => (isNegativeMoney(raw) ? '0' : raw)
+// `min={0}` and `max={MONEY_MAX}` only affect the browser's validity styling
+// — a typed or pasted value outside them still lands in the value, and num()
+// would then hand the maths a figure the field disagrees with. Clamp both
+// ends here so the two can never diverge. The rules themselves live in
+// lib/fields so a shared link is held to the same standard.
+//
+// A negative becomes "0" (#30/#33). Anything above MONEY_MAX becomes
+// MONEY_MAX rather than "0": a 300-digit paste is someone reaching for a very
+// large number, and the cap is the largest one there is, whereas blanking it
+// would lose what they typed (#354). A non-numeric paste is left alone — the
+// number input shows it as empty, and num() reads it as 0, which is what an
+// empty field means.
+const clampMoney = (raw: string): string => {
+  if (isNegativeMoney(raw)) return '0'
+  const parsed = Number(raw.trim())
+  return Number.isFinite(parsed) && parsed > MONEY_MAX ? String(MONEY_MAX) : raw
+}
 
 interface MoneyInputProps {
   /** `id` for the `<input>`, so a `<FieldLabel htmlFor>` can point at it. */
@@ -92,8 +103,9 @@ export function MoneyInput({
         aria-describedby={ariaDescribedBy}
         type="number"
         min={0}
+        max={MONEY_MAX}
         value={value}
-        onChange={(e) => onChange(clampNegative(e.target.value))}
+        onChange={(e) => onChange(clampMoney(e.target.value))}
         onKeyDown={(e) => {
           // Block the minus sign at the keystroke, so "-500" can't be typed at
           // all — the paste path is covered by the onChange clamp instead.

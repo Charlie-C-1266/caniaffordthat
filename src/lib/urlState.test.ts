@@ -4,7 +4,7 @@ import { DEFAULT_STATE } from '../state/defaults'
 import { payProfileOf, takeHomeFor, OFFERED_PENSION_ARRANGEMENTS, STUDENT_LOAN_PLANS } from './payProfile'
 import { monthlyTakeHomeFromGross } from './salary'
 import { CURRENT_TAX_YEAR } from './taxYears'
-import { ITEM_NAME_MAX_LENGTH } from './fields'
+import { ITEM_NAME_MAX_LENGTH, MONEY_MAX } from './fields'
 import { TERM_RANGES } from './vehicle'
 import * as sliderRanges from './sliderRanges'
 import {
@@ -457,7 +457,25 @@ describe('hydrateStateFromUrl — untrusted string fields', () => {
 
   // Driven off STRING_FIELDS itself, so a newly shared field is covered here
   // the moment it is added rather than quietly skipped.
-  const INVALID = ['-500', '-0.01', '-0', 'abc', '', '   ', 'NaN', 'Infinity', '1e999', '+500', '0x1F4', '500.']
+  // `1e308` and `MONEY_MAX + 1` join the list for #354: a figure that large
+  // printed hundreds of digits off the side of the result card, so it is now
+  // refused like `1e999` and falls back to the field's default.
+  const INVALID = [
+    '-500',
+    '-0.01',
+    '-0',
+    'abc',
+    '',
+    '   ',
+    'NaN',
+    'Infinity',
+    '1e999',
+    '+500',
+    '0x1F4',
+    '500.',
+    '1e308',
+    String(MONEY_MAX + 1),
+  ]
 
   for (const bad of INVALID) {
     it(`falls back to the default for every money field given ${JSON.stringify(bad)}`, () => {
@@ -469,7 +487,9 @@ describe('hydrateStateFromUrl — untrusted string fields', () => {
     })
   }
 
-  const VALID = ['0', '1200', '1200.50', '.5', '1e308']
+  // MONEY_MAX replaces the 1e308 this list used to carry — the cap itself is
+  // the largest figure a link may now hold, and the bound is inclusive.
+  const VALID = ['0', '1200', '1200.50', '.5', String(MONEY_MAX), '1e9']
 
   for (const good of VALID) {
     it(`preserves ${JSON.stringify(good)} unchanged for every money field`, () => {
@@ -510,6 +530,16 @@ describe('hydrateStateFromUrl — untrusted string fields', () => {
     const state = hydrateStateFromUrl('?goalId=big&itemPrice=500')
     expect(state.housing).toBe(DEFAULT_STATE.housing)
     expect(state.itemName).toBe(DEFAULT_STATE.itemName)
+  })
+
+  it('round-trips a state whose money fields all sit at the cap', () => {
+    // The other half of #354: the ceiling must not break the round trip for
+    // a state the inputs themselves can now hold.
+    const atCap = { ...DEFAULT_STATE, goalId: 'big' as const }
+    for (const field of MONEY_FIELDS) atCap[field] = String(MONEY_MAX)
+    // carouselIndex is re-derived from goalId by design rather than shared
+    // ('big' is 5th in carousel order), so it is the one expected change.
+    expect(hydrateStateFromUrl(`?${buildShareParams(atCap).toString()}`)).toEqual({ ...atCap, carouselIndex: 4 })
   })
 
   it('still round-trips a state whose money fields are legitimately blank', () => {
