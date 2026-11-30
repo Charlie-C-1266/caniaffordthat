@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { buildShareParams, hydrateStateFromUrl, startOverUrl, STRING_FIELDS } from './urlState'
 import { DEFAULT_STATE } from '../state/defaults'
 import { payProfileOf, takeHomeFor, OFFERED_PENSION_ARRANGEMENTS, STUDENT_LOAN_PLANS } from './payProfile'
 import { monthlyTakeHomeFromGross } from './salary'
 import { CURRENT_TAX_YEAR } from './taxYears'
 import { ITEM_NAME_MAX_LENGTH } from './fields'
+import { addMonths, goalMonthsCeiling, monthYearFromMonths } from './calculations'
 import { TERM_RANGES } from './vehicle'
 import * as sliderRanges from './sliderRanges'
 import {
@@ -181,15 +182,16 @@ describe("hydrateStateFromUrl — each slider's bounds", () => {
 })
 
 /**
- * One row per NUMBER_FIELDS key: the grid a hydrated value has to land on, and
- * a link whose goal and mode make that the active control. `goalMonths` has no
- * slider and no ceiling — the goal-date field produces it — but the UI can only
- * ever hand it a whole number of months, so it is on a grid too.
+ * One row per numeric shared field: the grid a hydrated value has to land on,
+ * and a link whose goal and mode make that the active control. `goalMonths`
+ * has no slider — the goal-date field produces it — so its grid is what that
+ * field can express: next month at the floor, December 9999 at the ceiling
+ * (#336), in whole months.
  */
 const SNAP_GRIDS = [
   { param: 'rate', grid: SAVE_RATE_RANGE, link: '?goalId=big&mode=save&itemPrice=900' },
   { param: 'growth', grid: APR_RANGE, link: '?goalId=big&mode=monthly&itemPrice=900' },
-  { param: 'goalMonths', grid: { min: 1, max: Infinity, step: 1 }, link: '?goalId=big&mode=save&saveFlavor=goal&itemPrice=900' },
+  { param: 'goalMonths', grid: { min: 1, max: goalMonthsCeiling(), step: 1 }, link: '?goalId=big&mode=save&saveFlavor=goal&itemPrice=900' },
   { param: 'term', grid: FINANCE_TERM_RANGE, link: '?goalId=big&mode=monthly&itemPrice=900' },
   { param: 'coverMonths', grid: COVER_MONTHS_RANGE, link: '?goalId=emergency&mode=save' },
   { param: 'vehicleAge', grid: VEHICLE_AGE_RANGE, link: '?goalId=car&itemPrice=9000' },
@@ -322,7 +324,7 @@ describe("hydrateStateFromUrl — each slider's steps", () => {
     }
   })
 
-  it('never alters a whole number of goalMonths, which has no ceiling to be held to', () => {
+  it('never alters a whole number of goalMonths that the goal-date field can show', () => {
     for (const months of [1, 2, 6, 12, 18, 24, 60, 120, 600]) {
       const params = buildShareParams({ ...DEFAULT_STATE, goalId: 'big', saveFlavor: 'goal', goalMonths: months })
       expect(hydrateStateFromUrl(`?${params.toString()}`).goalMonths).toBe(months)
@@ -337,6 +339,118 @@ describe("hydrateStateFromUrl — each slider's steps", () => {
     const capped = hydrateStateFromUrl(`${link}25.3`).growth
     expect(capped).toBe(SAVINGS_INTEREST_RANGE.max)
     expect(isOnStep(capped, SAVINGS_INTEREST_RANGE)).toBe(true)
+  })
+})
+
+describe('hydrateStateFromUrl — goalMonths cannot outrun the goal-date field (#336)', () => {
+  // `goalMonths` had a floor of 1 and no ceiling, on the belief that the
+  // goal-date field accepts any future date. It doesn't: MonthYearInput takes
+  // a 7-character MM-YYYY, so December 9999 is as far as it goes. Past about
+  // 3.3 million months the underlying Date overflows and the result read
+  // "To have £1,000 by Invalid Date"; well before that the figure names a
+  // year the field could not show.
+
+  // A fixed clock, because the ceiling is counted from the current month.
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 6, 15)) // 15 July 2026
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const LINK = '?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=1000&takeHome=2000&goalMonths='
+
+  const goalMonthsFrom = (raw: string) => hydrateStateFromUrl(`${LINK}${raw}`).goalMonths
+
+  it('keeps the ceiling itself — December 9999, the last month the field can express', () => {
+    const ceiling = goalMonthsCeiling()
+    expect(goalMonthsFrom(String(ceiling))).toBe(ceiling)
+    expect(monthYearFromMonths(ceiling)).toBe('12-9999')
+    expect(addMonths(ceiling)).toBe('December 9999')
+  })
+
+  it.each([
+    ['one past the ceiling', () => String(goalMonthsCeiling() + 1)],
+    ['the 1e5 from the issue, whose date reads 03-10360', () => '1e5'],
+    ['the 1e7 from the repro link', () => '1e7'],
+    ['1e308', () => '1e308'],
+  ])('clamps %s down to the ceiling', (_label, raw) => {
+    // Clamped, not defaulted: the value names a real figure, it is just past
+    // the end of the range, which is what the clamp is for.
+    expect(goalMonthsFrom(raw())).toBe(goalMonthsCeiling())
+  })
+
+  it.each(['Infinity', '-Infinity', 'NaN'])('falls %s back to the default, as before', (raw) => {
+    // Not finite, so it never names a figure to clamp — unchanged behaviour.
+    expect(goalMonthsFrom(raw)).toBe(DEFAULT_STATE.goalMonths)
+  })
+
+  it.each(['0', '-1', '-999'])('still lifts %s to the floor of 1, as before', (raw) => {
+    expect(goalMonthsFrom(raw)).toBe(1)
+  })
+
+  it('leaves a normal value such as 12 exactly as written', () => {
+    expect(goalMonthsFrom('12')).toBe(12)
+    expect(addMonths(12)).toBe('July 2027')
+  })
+
+  it('never hydrates a goalMonths that the date helpers cannot render', () => {
+    // The general rule, stated over the awkward values in one sweep rather
+    // than one date at a time: whatever a link carries, the result's
+    // "To have £X by …" line and the goal-date field both get a real date.
+    const raws = [
+      '1',
+      '12',
+      '600',
+      '3300000',
+      '1e5',
+      '1e7',
+      '1e21',
+      '1e308',
+      '95677',
+      '99999999',
+      String(goalMonthsCeiling()),
+      String(goalMonthsCeiling() + 1),
+      '0',
+      '-5',
+      'NaN',
+      'Infinity',
+      '',
+      'lots',
+    ]
+
+    for (const raw of raws) {
+      const { goalMonths } = hydrateStateFromUrl(`${LINK}${raw}`)
+      expect(Number.isInteger(goalMonths), `${raw} hydrated to ${goalMonths}`).toBe(true)
+      expect(goalMonths).toBeGreaterThanOrEqual(1)
+      expect(goalMonths).toBeLessThanOrEqual(goalMonthsCeiling())
+      expect(addMonths(goalMonths), `addMonths for ${raw}`).not.toContain('Invalid Date')
+      expect(addMonths(goalMonths), `addMonths for ${raw}`).not.toContain('NaN')
+      // The field has to be able to show it too: a complete MM-YYYY with a
+      // four-digit year, which is the shape MonthYearInput holds.
+      expect(monthYearFromMonths(goalMonths), `monthYearFromMonths for ${raw}`).toMatch(/^(0[1-9]|1[0-2])-\d{4}$/)
+    }
+  })
+
+  it.each([
+    ['December', new Date(2026, 11, 20), 95676], // (9999 - 2026) * 12 + (12 - 12)
+    ['January', new Date(2027, 0, 5), 95675], // (9999 - 2027) * 12 + (12 - 1) — one month nearer
+  ])('recomputes the ceiling across a %s clock change rather than freezing it', (_label, now, expected) => {
+    // The ceiling counts from the current month, so it falls by one each month.
+    // Frozen at import, a tab left open over New Year would hold the old one.
+    vi.setSystemTime(now)
+    expect(goalMonthsCeiling()).toBe(expected)
+    expect(goalMonthsFrom('1e7')).toBe(expected)
+    expect(monthYearFromMonths(goalMonthsFrom('1e7'))).toBe('12-9999')
+  })
+
+  it('leaves links for in-range goal dates unchanged through a full round-trip', () => {
+    for (const months of [1, 2, 12, 36, 600, 95676, goalMonthsCeiling()]) {
+      const params = buildShareParams({ ...DEFAULT_STATE, goalId: 'big', saveFlavor: 'goal', goalMonths: months })
+      expect(hydrateStateFromUrl(`?${params.toString()}`).goalMonths).toBe(months)
+    }
   })
 })
 

@@ -11,6 +11,8 @@ import {
   monthYearFromMonths,
   monthsFromMonthYear,
   formatMonthYearDraft,
+  goalMonthsCeiling,
+  LATEST_GOAL_YEAR,
 } from './calculations'
 
 describe('num', () => {
@@ -199,6 +201,34 @@ describe('date helpers (anchored to the real current date)', () => {
     expect(monthYearFromMonths(6)).toBe('01-2027')
     expect(monthsFromMonthYear('12-2026')).toBe(5)
     expect(monthsFromMonthYear('01-2027')).toBe(6)
+  })
+
+  it('goalMonthsCeiling is December of the last year the field can show', () => {
+    const ceiling = goalMonthsCeiling()
+    // From July 2026: (9999 - 2026) * 12 + (12 - 7).
+    expect(ceiling).toBe(95681)
+    expect(monthYearFromMonths(ceiling)).toBe(`12-${LATEST_GOAL_YEAR}`)
+    expect(addMonths(ceiling)).toBe(`December ${LATEST_GOAL_YEAR}`)
+    // It round-trips, so it really is a date the goal-date field can hold.
+    expect(monthsFromMonthYear(monthYearFromMonths(ceiling))).toBe(ceiling)
+  })
+
+  it('goalMonthsCeiling is the last month that renders — one past it does not', () => {
+    // Why the ceiling is where it is: the next month rolls the year to 10000,
+    // which monthYearFromMonths writes as a five-digit year the MM-YYYY field
+    // cannot show, and far enough out the Date overflows altogether.
+    expect(monthYearFromMonths(goalMonthsCeiling() + 1)).toBe('01-10000')
+    expect(monthsFromMonthYear('01-10000')).toBeNull()
+    expect(addMonths(1e7)).toBe('Invalid Date')
+    expect(monthYearFromMonths(1e7)).toBe('NaN-NaN')
+  })
+
+  it('goalMonthsCeiling counts from today, falling by one each month', () => {
+    const july = goalMonthsCeiling()
+    vi.setSystemTime(new Date(2026, 7, 15)) // August 2026
+    expect(goalMonthsCeiling()).toBe(july - 1)
+    vi.setSystemTime(new Date(2027, 6, 15)) // a year on
+    expect(goalMonthsCeiling()).toBe(july - 12)
   })
 
   it('monthsFromMonthYear does not clamp — it can return 0 or negative', () => {

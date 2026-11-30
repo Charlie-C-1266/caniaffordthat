@@ -140,8 +140,35 @@ export function monthsFromMonthYear(value: string): number | null {
   const month = Number(match[1])
   const year = Number(match[2])
   if (month < 1 || month > 12) return null
+  return monthsUntil(year, month)
+}
+
+/** Months from the current month to an already-validated month/year. */
+function monthsUntil(year: number, month: number): number {
   const now = startOfCurrentMonth()
   return (year - now.getFullYear()) * 12 + (month - (now.getMonth() + 1))
+}
+
+/**
+ * The last year the goal-date field can express. `formatMonthYearDraft` keeps
+ * at most six digits (MMYYYY) and `monthsFromMonthYear` only parses a
+ * four-digit year, so December 9999 is as far ahead as the field goes.
+ */
+export const LATEST_GOAL_YEAR = 9999
+
+/**
+ * How many months from now December 9999 is — the ceiling a `goalMonths` from
+ * a shared link is held to (#336). Beyond it `addMonths` returns "Invalid
+ * Date" and `monthYearFromMonths` returns "NaN-NaN", because the underlying
+ * `Date` overflows; and well before that the figure names a year the
+ * goal-date field could not show.
+ *
+ * A function, not a constant, because it counts from *today*: frozen at
+ * import, a tab left open across a month boundary would hold the wrong
+ * ceiling. It is recomputed on each hydration, which costs nothing.
+ */
+export function goalMonthsCeiling(): number {
+  return monthsUntil(LATEST_GOAL_YEAR, 12)
 }
 
 /** A draft the user has finished typing: both digits of the month and all four of the year. */

@@ -144,6 +144,40 @@ test.describe("a shared link cannot carry a value between a slider's steps", () 
   })
 })
 
+// #336: `goalMonths` had a floor but no ceiling, on the belief that the
+// goal-date field accepts any future date. It doesn't — MonthYearInput takes a
+// 7-character MM-YYYY — so a link with a huge figure made the result read
+// "To have £1,000 by Invalid Date" above a £0/mo headline.
+test.describe('a shared link cannot carry a goal date the field could never show', () => {
+  /** The reproduction link from #336. */
+  const HUGE_GOAL_MONTHS = '/?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=1000&takeHome=2000&goalMonths=1e7'
+
+  test('leaves no "Invalid Date" or NaN anywhere, and shows a real month and year', async ({ page }) => {
+    await page.goto(HUGE_GOAL_MONTHS)
+
+    // The goal-date field itself, where the figure is displayed.
+    const goalDateInput = page.getByPlaceholder('MM-YYYY')
+    await expect(goalDateInput).toHaveValue(/^(0[1-9]|1[0-2])-\d{4}$/)
+    await expect(goalDateInput).toHaveValue('12-9999')
+
+    await page.getByRole('button', { name: 'Result', exact: true }).click()
+    await page.getByText('Copy result link').waitFor()
+
+    const body = await page.locator('body').innerText()
+    expect(body, 'no Invalid Date on the page').not.toContain('Invalid Date')
+    expect(body, 'no NaN on the page').not.toContain('NaN')
+    expect(body).toContain('December 9999')
+  })
+
+  test('an in-range goal date is still honoured exactly as written', async ({ page }) => {
+    // The guard against over-zealous clamping: 36 months is a date the field
+    // can show, so it must survive untouched.
+    await page.goto('/?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=1000&takeHome=2000&goalMonths=36')
+    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue(/^(0[1-9]|1[0-2])-\d{4}$/)
+    await expect(page.getByPlaceholder('MM-YYYY')).not.toHaveValue('12-9999')
+  })
+})
+
 // #296: #127 proved hydration never shows a value the UI couldn't produce, but
 // only for the older fields. The pay-profile fields #291 added each have
 // guards in `urlState.ts` that are unit-tested and never run end to end. A
