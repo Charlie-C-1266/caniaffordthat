@@ -204,6 +204,12 @@ describe('vehicleRunningCosts', () => {
   })
 })
 
+/** A £10,000 cash car with a deposit / part-exchange that covers it, and £60 a month to run. */
+const coveredOutright = (overrides: Partial<CalculatorState> = {}) =>
+  deriveVehicleResult(
+    makeCarState({ vehicleMethod: 'cash', itemPrice: '10000', savings: '10000', maintenanceMonthly: '60', ...overrides }),
+  )!
+
 describe('deriveVehicleResult', () => {
   it('returns null until both the price and take-home pay are filled in', () => {
     expect(deriveVehicleResult(makeCarState({ itemPrice: '' }))).toBeNull()
@@ -252,11 +258,6 @@ describe('deriveVehicleResult', () => {
     // `deposit` is clamped to the price, so `upfront` (= price - deposit) is
     // £0. The copy still treated it as a payment: "£0 upfront after your
     // £10,000 deposit" and "Paying £0 upfront is the cheapest way to buy".
-    const coveredOutright = (overrides: Partial<CalculatorState> = {}) =>
-      deriveVehicleResult(
-        makeCarState({ vehicleMethod: 'cash', itemPrice: '10000', savings: '10000', maintenanceMonthly: '60', ...overrides }),
-      )!
-
     it.each([
       ['equal to the price', '10000'],
       ['above the price', '15000'],
