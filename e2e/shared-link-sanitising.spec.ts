@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { PENSION_PERCENT_RANGE } from '../src/lib/sliderRanges'
 import { takeHomeBreakdown } from '../src/lib/salary'
 import { monthlyPayslipLines } from '../src/lib/payslip'
-import { fmtPence } from '../src/lib/calculations'
+import { fmtPence, monthYearFromMonths } from '../src/lib/calculations'
 
 // A "Copy result link" URL is user-editable input. MoneyInput refuses a
 // negative at the keystroke and on paste, clamping it to "0" so the figure on
@@ -197,8 +197,7 @@ test.describe('a shared link cannot carry a goal date the field could never show
     // The guard against over-zealous clamping: 36 months is a date the field
     // can show, so it must survive untouched.
     await page.goto('/?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=1000&takeHome=2000&goalMonths=36')
-    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue(/^(0[1-9]|1[0-2])-\d{4}$/)
-    await expect(page.getByPlaceholder('MM-YYYY')).not.toHaveValue('12-9999')
+    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue(monthYearFromMonths(36))
   })
 })
 

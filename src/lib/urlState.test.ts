@@ -743,7 +743,7 @@ describe('hydrateStateFromUrl — vehicle finance term', () => {
   })
 
   it("leaves a cash link's term as read — cash has no term range", () => {
-    // 84 is the generic NUMBER_FIELDS ceiling, which still applies.
+    // 84 is the generic `numberFields()` ceiling, which still applies.
     expect(hydrateStateFromUrl('?goalId=car&vehicleMethod=cash&term=84').term).toBe(84)
     expect(hydrateStateFromUrl('?goalId=car&vehicleMethod=cash&term=3').term).toBe(3)
   })
