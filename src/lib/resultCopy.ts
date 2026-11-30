@@ -51,11 +51,12 @@ const monthsLabel = (n: number) => `${n} month${n === 1 ? '' : 's'}`
  * than your spare cash" — the verdict and its own explanation contradicting
  * each other (#335).
  *
- * It rounds **up** to the next whole pound rather than falling back to pence.
- * Two reasons: understating a gap is the unsafe direction, since the user acts
- * on the figure; and every other money figure in the same sentence is in whole
- * pounds, so switching one of them to "£0.42" would read as a different kind
- * of number. A 42p gap is honestly "about £1 more than your spare cash".
+ * It rounds to the nearest pound like every other figure on the card, with a
+ * floor of £1. Rounding every gap *up* would also avoid the £0, but the
+ * sentence would stop adding up: £1,200.25 against £1,000 spare would read
+ * "£1,200/month is £201 more", and floating-point noise on an exact £900 gap
+ * (900.0000000000001) would make it £901. Falling back to pence would put one
+ * exact figure in a sentence of rounded ones.
  *
  * Used for every such figure, so they cannot drift apart: the shortfall in
  * `commitmentFitSub`, the emergency fund's goal-date shortfall, and the
@@ -63,7 +64,7 @@ const monthsLabel = (n: number) => `${n} month${n === 1 ? '' : 's'}`
  * already established is above zero, and where "paused the £0/month you
  * currently save" would be just as nonsensical.
  */
-const fmtShortfall = (n: number) => fmt(Math.ceil(n))
+const fmtAtLeastOnePound = (n: number) => fmt(Math.max(1, n))
 
 /** Standard "Yes / No" verdict shared by every non-emergency kind (and the vehicle flow). */
 export const withinReachVerdict = (isAffordable: boolean) => (isAffordable ? "Yes — it's within reach." : "No — that's a stretch.")
@@ -93,7 +94,7 @@ function pausingWouldClose(shortfall: number, regularSaving: number): boolean {
  */
 export function pauseSavingHint(shortfall: number, regularSaving: number): string {
   if (!pausingWouldClose(shortfall, regularSaving)) return ''
-  return ` It would fit if you paused the ${fmtShortfall(regularSaving)}/month you currently save.`
+  return ` It would fit if you paused the ${fmtAtLeastOnePound(regularSaving)}/month you currently save.`
 }
 
 /**
@@ -103,7 +104,7 @@ export function pauseSavingHint(shortfall: number, regularSaving: number): strin
  */
 export function pauseOtherSavingHint(shortfall: number, regularSaving: number): string {
   if (!pausingWouldClose(shortfall, regularSaving)) return ''
-  return ` It would fit if you paused the ${fmtShortfall(regularSaving)}/month you put into other savings.`
+  return ` It would fit if you paused the ${fmtAtLeastOnePound(regularSaving)}/month you put into other savings.`
 }
 
 /**
@@ -115,7 +116,7 @@ export function pauseOtherSavingHint(shortfall: number, regularSaving: number): 
 export function commitmentFitSub({ contribution, spareCash, takeHome, regularSaving }: FitCopyInput): string {
   if (contribution > spareCash) {
     const shortfall = contribution - spareCash
-    return `${fmt(contribution)}/month is ${fmtShortfall(shortfall)} more than your spare cash.${pauseSavingHint(shortfall, regularSaving)}`
+    return `${fmt(contribution)}/month is ${fmtAtLeastOnePound(shortfall)} more than your spare cash.${pauseSavingHint(shortfall, regularSaving)}`
   }
   const { band, shareOfTakeHome } = fitReading({ contribution, spareCash, takeHome })
   const opening = `${fmt(contribution)}/month is ${Math.round(shareOfTakeHome * 100)}% of your take-home pay`
@@ -216,7 +217,7 @@ function emergencyCopy(c: CopyContext): ResultCopy {
       // rather than away from it. The wording says "other savings" so the
       // sentence can only be read that way, and the later-date route is
       // offered first: it keeps the other saving intact.
-      verdictSub = `${fmt(c.contribution)}/month to hit ${addMonths(c.months)} is ${fmtShortfall(shortfall)} more than your spare cash — a later date needs less each month.${pauseOtherSavingHint(shortfall, c.regularSaving)}`
+      verdictSub = `${fmt(c.contribution)}/month to hit ${addMonths(c.months)} is ${fmtAtLeastOnePound(shortfall)} more than your spare cash — a later date needs less each month.${pauseOtherSavingHint(shortfall, c.regularSaving)}`
     }
   } else {
     isAffordable = c.isFeasible && c.months <= AFFORDABILITY_MONTHS_CAP
