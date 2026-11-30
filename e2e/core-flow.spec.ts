@@ -169,4 +169,14 @@ test.describe('core flow', () => {
     await expect(page.getByText(/Yes — it's within reach/)).toBeVisible()
     await expect(page.getByText(/Saving £[\d,]+\/month/)).toHaveCount(0)
   })
+
+  test('a one-month finance term reads "over 1 month", not "1 months" (#352)', async ({ page }) => {
+    // The repro link from #352. The term slider's floor is 1 month, so this is
+    // reachable from the UI; a shared link gets there without dragging it.
+    await page.goto('/?goalId=big&mode=monthly&itemPrice=1200&takeHome=2500&term=1&growth=0')
+    await goToResult(page)
+
+    await expect(page.getByText('Financing £1,200 at 0% APR over 1 month.')).toBeVisible()
+    await expect(page.getByText(/over 1 months/)).toHaveCount(0)
+  })
 })

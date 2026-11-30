@@ -268,7 +268,7 @@ function financeCopy(c: CopyContext): ResultCopy {
   return {
     isAffordable: c.fits,
     headline: `${fmt(c.contribution)}/mo`,
-    subheadline: `Financing ${fmt(c.target)} at ${c.growth}% APR over ${c.months} months.`,
+    subheadline: `Financing ${fmt(c.target)} at ${c.growth}% APR over ${monthsLabel(c.months)}.`,
     verdictSub: fitsVerdictSub(c),
     verdictText: withinReachVerdict(c.fits),
     resultEyebrow: 'Monthly payment plan',
