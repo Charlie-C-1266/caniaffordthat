@@ -387,6 +387,26 @@ describe('deriveVehicleResult', () => {
       expect(result.requiredTakeHomeMonthly).toBeCloseTo(1860, 6)
     })
 
+    it('never reads a sub-50p shortfall as £0 (#335)', () => {
+      // The vehicle flow shares commitmentFitSub, so the same rounding bug
+      // reached it: £500.20 spare cash against £500.25/month to run is a 5p
+      // gap that used to read "£0 more than your spare cash" beside a "No".
+      const result = deriveVehicleResult(
+        makeCarState({
+          vehicleMethod: 'cash',
+          itemPrice: '10000',
+          takeHome: '1000.20',
+          housing: '500',
+          maintenanceMonthly: '500.25',
+        }),
+      )!
+      expect(result.spareCash).toBeCloseTo(500.2, 6)
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.verdictSub).toBe('£500/month is £1 more than your spare cash.')
+      expect(result.verdictSub).not.toContain('£0 more')
+    })
+
     it('says no when the total monthly cost exceeds spare cash', () => {
       const result = deriveVehicleResult(
         makeCarState({
