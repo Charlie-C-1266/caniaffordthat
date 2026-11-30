@@ -143,12 +143,12 @@ function snapTo(value: number, { min, max = Infinity, step }: { min: number; max
  *   term — instead of leaving the default alone.
  * - `Number('0x10')` is 16, a figure no slider's own value can be written as.
  *
- * A sign and an exponent are allowed because a range input reads them as
- * written — `input.value = '+12'` and `'1e-9'` both leave the thumb exactly
- * where the figure says — so neither can make the control disagree with the
- * maths. That is looser than `DISPLAYABLE_NUMBER` in fields.ts, which refuses
- * `'+500'` for the money fields because a *number* input blanks it; the two
- * differ because the controls behind them do.
+ * A sign and an exponent are allowed because only the parsed number is kept:
+ * the slider is given `24`, never the `'+24'` the link carried, so neither
+ * form can make the control disagree with the maths. That is looser than
+ * `DISPLAYABLE_NUMBER` in fields.ts, which refuses `'+500'` for the money
+ * fields: those are stored as the string itself, and a number input handed
+ * `'+500'` shows blank.
  *
  * An explicit `0` and a negative value are still read and clamped to `min`:
  * they name a figure, they're just out of range, and that's the clamp's job.

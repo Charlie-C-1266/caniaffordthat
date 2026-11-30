@@ -381,9 +381,10 @@ describe('hydrateStateFromUrl — a numeric param that names no figure (#337)', 
     }
   })
 
-  it('keeps a sign and an exponent, which a range input reads as written', () => {
+  it('keeps a sign, an exponent or a bare leading point, each of which names a figure', () => {
     expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&term=%2B24').term).toBe(24)
     expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&term=2.4e1').term).toBe(24)
+    expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&growth=.5').growth).toBe(0.5)
   })
 
   it("lands a blank vehicle term on the method default, inside that method's own range", () => {
