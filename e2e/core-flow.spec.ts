@@ -191,4 +191,14 @@ test.describe('core flow', () => {
     // The timeline is still shown, so the arithmetic remains visible.
     await expect(page.getByText("Saving £5,000/month, you'll reach £500 by then.")).toBeVisible()
   })
+
+  test('a one-month finance term reads "over 1 month", not "1 months" (#352)', async ({ page }) => {
+    // The repro link from #352. The term slider's floor is 1 month, so this is
+    // reachable from the UI; a shared link gets there without dragging it.
+    await page.goto('/?goalId=big&mode=monthly&itemPrice=1200&takeHome=2500&term=1&growth=0')
+    await goToResult(page)
+
+    await expect(page.getByText('Financing £1,200 at 0% APR over 1 month.')).toBeVisible()
+    await expect(page.getByText(/over 1 months/)).toHaveCount(0)
+  })
 })

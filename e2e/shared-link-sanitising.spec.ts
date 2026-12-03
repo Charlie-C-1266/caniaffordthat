@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { PENSION_PERCENT_RANGE } from '../src/lib/sliderRanges'
 import { takeHomeBreakdown } from '../src/lib/salary'
 import { monthlyPayslipLines } from '../src/lib/payslip'
-import { fmtPence } from '../src/lib/calculations'
+import { fmtPence, monthYearFromMonths } from '../src/lib/calculations'
 
 // A "Copy result link" URL is user-editable input. MoneyInput refuses a
 // negative at the keystroke and on paste, clamping it to "0" so the figure on
@@ -141,6 +141,63 @@ test.describe("a shared link cannot carry a value between a slider's steps", () 
     await expect(page.getByRole('slider', { name: 'Your contribution' })).toHaveValue('5.5')
     await expect(page.getByRole('slider', { name: 'Term length' })).toHaveValue('14')
     await expect(page.getByRole('slider', { name: 'Interest rate (APR)' })).toHaveValue('3.5')
+  })
+})
+
+// #337: `Number('')` is 0, not NaN, so a blank numeric param used to be read
+// as a real zero and clamped *up* to the slider's minimum — a truncated link
+// quietly became a 1-month cushion, a 1% saving rate or a 1-month term. The
+// enum and money params already fall back to the default; these now do too.
+test.describe('a blank numeric param falls back to the default, not the slider floor', () => {
+  test('the repro link from #337 leaves the cover slider on the default 3 months', async ({ page }) => {
+    await page.goto('/?goalId=emergency&coverMonths=&takeHome=2000')
+
+    const slider = page.getByRole('slider', { name: 'Months of cover' })
+    await expect(slider).toHaveValue('3')
+    await expect(slider).toHaveAttribute('aria-valuetext', '3 months')
+    await expect(page.getByText('3 months', { exact: true }).first()).toBeVisible()
+    // The floor the bug landed on, so a regression is caught by name.
+    await expect(slider).not.toHaveValue('1')
+  })
+
+  test('a blank term and APR leave the finance sliders on their defaults', async ({ page }) => {
+    await page.goto('/?goalId=holiday&itemPrice=3000&takeHome=2500&mode=monthly&term=&growth=')
+
+    await expect(page.getByRole('slider', { name: 'Term length' })).toHaveValue('12')
+    await expect(page.getByRole('slider', { name: 'Interest rate (APR)' })).toHaveValue('0')
+  })
+})
+
+// #336: `goalMonths` had a floor but no ceiling, on the belief that the
+// goal-date field accepts any future date. It doesn't — MonthYearInput takes a
+// 7-character MM-YYYY — so a link with a huge figure made the result read
+// "To have £1,000 by Invalid Date" above a £0/mo headline.
+test.describe('a shared link cannot carry a goal date the field could never show', () => {
+  /** The reproduction link from #336. */
+  const HUGE_GOAL_MONTHS = '/?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=1000&takeHome=2000&goalMonths=1e7'
+
+  test('leaves no "Invalid Date" or NaN anywhere, and shows a real month and year', async ({ page }) => {
+    await page.goto(HUGE_GOAL_MONTHS)
+
+    // The goal-date field itself, where the figure is displayed.
+    const goalDateInput = page.getByPlaceholder('MM-YYYY')
+    await expect(goalDateInput).toHaveValue(/^(0[1-9]|1[0-2])-\d{4}$/)
+    await expect(goalDateInput).toHaveValue('12-9999')
+
+    await page.getByRole('button', { name: 'Result', exact: true }).click()
+    await page.getByText('Copy result link').waitFor()
+
+    const body = await page.locator('body').innerText()
+    expect(body, 'no Invalid Date on the page').not.toContain('Invalid Date')
+    expect(body, 'no NaN on the page').not.toContain('NaN')
+    expect(body).toContain('December 9999')
+  })
+
+  test('an in-range goal date is still honoured exactly as written', async ({ page }) => {
+    // The guard against over-zealous clamping: 36 months is a date the field
+    // can show, so it must survive untouched.
+    await page.goto('/?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=1000&takeHome=2000&goalMonths=36')
+    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue(monthYearFromMonths(36))
   })
 })
 
