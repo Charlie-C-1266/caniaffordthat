@@ -258,18 +258,30 @@ function cushionFitSub(c: CopyContext): string {
 
 /** Saving up, "how long will it take?" — the share-of-spare-cash flow. */
 function durationCopy(c: CopyContext): ResultCopy {
-  const isAffordable = c.isFeasible && c.months <= AFFORDABILITY_MONTHS_CAP
+  // `fits` is the new third condition (#349). In percent mode it is always
+  // true — a share of spare cash cannot exceed it — so this only bites on a
+  // typed fixed amount, which the timeline alone said nothing about: saving
+  // £5,000/month out of £2,000 spare cash reaches a £500 target quickly, and
+  // the plan was called affordable on that basis alone.
+  const isAffordable = c.isFeasible && c.months <= AFFORDABILITY_MONTHS_CAP && c.fits
   return {
     isAffordable,
     // A met target never reaches here (alreadyCoveredCopy answers it), so a
-    // feasible plan always has at least one month to name.
+    // feasible plan always has at least one month to name. The timeline is
+    // kept even when the saving doesn't fit, so the arithmetic stays visible.
     headline: c.isFeasible ? `${monthsLabel(c.months)} — ${addMonths(c.months)}` : '',
     subheadline: c.isFeasible ? `Saving ${fmt(c.contribution)}/month, you'll reach ${fmt(c.grossTarget)} by then.` : '',
     verdictSub: !c.isFeasible
       ? 'Increase how much you save each month, or lower the price.'
-      : c.months > AFFORDABILITY_MONTHS_CAP
-        ? `That's over ${Math.round(AFFORDABILITY_MONTHS_CAP / 12)} years — try saving a bigger share each month.`
-        : `Saving ${fmt(c.contribution)}/month gets you there by ${addMonths(c.months)}.`,
+      : !c.fits
+        ? // The shortfall is the more specific reason, so it is named ahead of
+          // the 60-month cap, and in the shared wording goal-date saving,
+          // finance and the vehicle flow already use for a commitment that
+          // doesn't fit — including its pause-your-saving hint.
+          fitsVerdictSub(c)
+        : c.months > AFFORDABILITY_MONTHS_CAP
+          ? `That's over ${Math.round(AFFORDABILITY_MONTHS_CAP / 12)} years — try saving a bigger share each month.`
+          : `Saving ${fmt(c.contribution)}/month gets you there by ${addMonths(c.months)}.`,
     verdictText: withinReachVerdict(isAffordable),
     resultEyebrow: 'Time to save up',
   }

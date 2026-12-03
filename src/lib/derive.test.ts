@@ -1,11 +1,25 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { deriveResult } from './derive'
+import { hydrateStateFromUrl } from './urlState'
 import { DEFAULT_STATE } from '../state/defaults'
 import type { CalculatorState } from '../state/types'
 
 function makeState(overrides: Partial<CalculatorState>): CalculatorState {
   return { ...DEFAULT_STATE, ...overrides }
 }
+
+/** #349's repro state: a £500 holiday, £2,000 spare cash and £5,000/month typed as a fixed amount. */
+const fixedAmount = (overrides: Partial<CalculatorState> = {}) =>
+  makeState({
+    goalId: 'holiday',
+    mode: 'save',
+    saveFlavor: 'duration',
+    rateMode: 'amount',
+    itemPrice: '500',
+    takeHome: '2000',
+    monthlyAmount: '5000',
+    ...overrides,
+  })
 
 describe('deriveResult', () => {
   beforeEach(() => {
@@ -158,6 +172,124 @@ describe('deriveResult', () => {
       expect(deriveResult(state)?.requiredTakeHomeMonthly).toBeCloseTo(1800, 6)
       // The same plan for someone already saving £300 needs that much more.
       expect(deriveResult({ ...state, savingsMonthly: '300' })?.requiredTakeHomeMonthly).toBeCloseTo(2100, 6)
+    })
+  })
+
+  describe('a fixed monthly saving is judged against spare cash (#349)', () => {
+    // The duration branch never set `fits`, and durationCopy decided
+    // affordability from the timeline alone. In percent mode the contribution
+    // is a share of spare cash, so it cannot exceed it; with a typed fixed
+    // amount it can, and the result said "Yes — it's within reach." while the
+    // Plan step's own caption said "That's more than your £2,000 spare cash a
+    // month."
+
+    it('says No and names the shortfall when the amount is above spare cash', () => {
+      const result = deriveResult(fixedAmount())!
+      expect(result.fits).toBe(false)
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.verdictSub).toBe('£5,000/month is £3,000 more than your spare cash.')
+      // The reassuring line must not survive alongside a "No".
+      expect(result.verdictSub).not.toMatch(/gets you there by/)
+      // The timeline itself is kept, so the arithmetic stays visible.
+      expect(result.headline).toContain('1 month')
+      expect(result.subheadline).toBe("Saving £5,000/month, you'll reach £500 by then.")
+    })
+
+    it('offers the pause hint when pausing their own saving would close the gap', () => {
+      // Regular saving is itself a committed outgoing, so £600/month of it
+      // leaves £1,400 spare. £1,800 typed is then £400 short — well inside
+      // the £600 they could stop paying themselves.
+      const result = deriveResult(fixedAmount({ monthlyAmount: '1800', savingsMonthly: '600' }))!
+      expect(result.spareCash).toBe(1400)
+      expect(result.fits).toBe(false)
+      expect(result.verdictSub).toBe(
+        '£1,800/month is £400 more than your spare cash. It would fit if you paused the £600/month you currently save.',
+      )
+    })
+
+    it('still says Yes when the amount exactly equals spare cash', () => {
+      // The boundary is inclusive, as it is for goal-date saving and finance.
+      const result = deriveResult(fixedAmount({ monthlyAmount: '2000' }))!
+      expect(result.fits).toBe(true)
+      expect(result.isAffordable).toBe(true)
+      expect(result.verdictText).toBe("Yes — it's within reach.")
+      expect(result.verdictSub).toBe('Saving £2,000/month gets you there by August 2026.')
+    })
+
+    it('leaves the copy untouched when the amount is £1 below spare cash', () => {
+      const result = deriveResult(fixedAmount({ monthlyAmount: '1999' }))!
+      expect(result.fits).toBe(true)
+      expect(result.isAffordable).toBe(true)
+      expect(result.verdictSub).toBe('Saving £1,999/month gets you there by August 2026.')
+    })
+
+    it('says No when outgoings leave no spare cash at all', () => {
+      // £2,000 take-home fully committed to housing, and £200/month typed
+      // anyway — money the budget says is not there.
+      const result = deriveResult(fixedAmount({ housing: '2000', monthlyAmount: '200' }))!
+      expect(result.spareCash).toBe(0)
+      expect(result.isFeasible).toBe(true) // £200/month still reaches £500
+      expect(result.fits).toBe(false)
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.verdictSub).toContain('more than your spare cash')
+    })
+
+    it('names the shortfall ahead of the five-year cap when both apply', () => {
+      // £100 spare cash and £200/month typed towards £20,000: 100 months, so
+      // over the cap as well as over spare cash. The shortfall is the more
+      // specific reason, so it is the one the verdict gives.
+      const result = deriveResult(fixedAmount({ itemPrice: '20000', housing: '1900', monthlyAmount: '200' }))!
+      expect(result.months).toBe(100)
+      expect(result.fits).toBe(false)
+      expect(result.verdictSub).toBe('£200/month is £100 more than your spare cash.')
+      expect(result.verdictSub).not.toMatch(/over 5 years/)
+    })
+
+    it.each([
+      ['zero', '0'],
+      ['blank', ''],
+    ])('leaves the %s-amount path on its existing "increase how much you save" copy', (_label, monthlyAmount) => {
+      // Nothing saved means the target is never reached, so infeasibility —
+      // not the shortfall — is still the thing to say, and it is checked first.
+      const result = deriveResult(fixedAmount({ monthlyAmount }))!
+      expect(result.isFeasible).toBe(false)
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictSub).toBe('Increase how much you save each month, or lower the price.')
+      expect(result.headline).toBe('')
+    })
+
+    it('leaves percent mode alone, even at 100% of spare cash', () => {
+      // The regression guard: a share of spare cash is fits-by-construction,
+      // so the new condition must never fire here.
+      const result = deriveResult(fixedAmount({ rateMode: 'percent', rate: 100 }))!
+      expect(result.fits).toBe(true)
+      expect(result.isAffordable).toBe(true)
+      expect(result.verdictText).toBe("Yes — it's within reach.")
+    })
+
+    it("keeps #343's already-covered answer ahead of the new branch", () => {
+      // Savings cover the price, so there is nothing to save at all — that
+      // answer must win even with an unaffordable amount typed.
+      const result = deriveResult(fixedAmount({ savings: '600' }))!
+      expect(result.target).toBe(0)
+      expect(result.isAffordable).toBe(true)
+      expect(result.headline).toBe('You can afford it now')
+      expect(result.verdictText).toBe("Yes — it's within reach.")
+      expect(result.verdictSub).toBe("There's nothing left to save or borrow, so it needs nothing from your monthly budget.")
+    })
+
+    it('reaches the No verdict from the shared link in the issue', () => {
+      // End to end through hydration, so the link cannot drift from the state
+      // the unit cases build by hand.
+      const state = hydrateStateFromUrl(
+        '?goalId=holiday&mode=save&saveFlavor=duration&rateMode=amount&monthlyAmount=5000&itemPrice=500&takeHome=2000',
+      )
+      const result = deriveResult(state)!
+      expect(result.fits).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.verdictSub).toBe('£5,000/month is £3,000 more than your spare cash.')
     })
   })
 
