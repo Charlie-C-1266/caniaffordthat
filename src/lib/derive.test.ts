@@ -25,6 +25,20 @@ const fixedAmount = (overrides: Partial<CalculatorState> = {}) =>
 const emergency = (overrides: Partial<CalculatorState>) =>
   makeState({ goalId: 'emergency', takeHome: '2500', housing: '1000', coverMonths: 3, term: 12, rate: 25, growth: 0, ...overrides })
 
+/** #356's repro state: a £2,500 sofa on £900 take-home against £1,200 housing. */
+const overBudget = (overrides: Partial<CalculatorState> = {}) =>
+  makeState({
+    goalId: 'big',
+    mode: 'save',
+    saveFlavor: 'duration',
+    itemName: 'Sofa',
+    itemPrice: '2500',
+    takeHome: '900',
+    housing: '1200',
+    rate: 25,
+    ...overrides,
+  })
+
 describe('deriveResult', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -189,20 +203,6 @@ describe('deriveResult', () => {
     // saving slider is a percentage of £0, and the fund asked someone with
     // nothing spare to set £1,200 aside.
 
-    /** The repro state: £2,500 sofa, £900 take-home, £1,200 housing. */
-    const overBudget = (overrides: Partial<CalculatorState> = {}) =>
-      makeState({
-        goalId: 'big',
-        mode: 'save',
-        saveFlavor: 'duration',
-        itemName: 'Sofa',
-        itemPrice: '2500',
-        takeHome: '900',
-        housing: '1200',
-        rate: 25,
-        ...overrides,
-      })
-
     it.each([
       ['% of spare cash', { rateMode: 'percent' } as const],
       ['a £0 fixed amount', { rateMode: 'amount', monthlyAmount: '0' } as const],
@@ -247,6 +247,25 @@ describe('deriveResult', () => {
       expect(result.verdictSub).not.toContain('Set aside whatever you can')
       expect(result.verdictSub).not.toContain('solid first milestone')
       expect(result.verdictText).toBe('This one will take time.')
+    })
+
+    it.each([
+      ['40p', '1199.60'],
+      ['49p', '1199.51'],
+    ])('writes a %s shortfall as £1, never as £0 (#335)', (_label, takeHome) => {
+      const result = deriveResult(overBudget({ takeHome }))!
+      expect(result.verdictSub).toContain('Your outgoings are £1/month more than your take-home pay')
+      expect(result.verdictSub).not.toContain('£0')
+    })
+
+    it.each([
+      // Each sums to a hair over or under take-home in floating point.
+      ['a hair over', '1200.36', '1000.07', '200.29'],
+      ['a hair under', '1201.14', '1000.01', '201.13'],
+    ])('reads pence outgoings that exactly match take-home as a tie, though they sum to %s', (_label, takeHome, housing, utilities) => {
+      const result = deriveResult(overBudget({ takeHome, housing, utilities }))!
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toBe("Your outgoings use all of your take-home pay, so there's nothing left to save from.")
     })
 
     it('counts regular saving towards the outgoings that caused it', () => {

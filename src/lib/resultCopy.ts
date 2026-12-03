@@ -281,11 +281,12 @@ function cushionFitSub(c: CopyContext): string {
  *
  * `outgoingsShortfall` is the gap `spareCashOf` discards when it floors spare
  * cash, so an exact tie is distinguishable from an overshoot and gets its own
- * sentence rather than "£0 more than your take-home pay".
+ * sentence rather than "£0 more than your take-home pay". An overshoot under
+ * 50p still reads £1, as every other positive shortfall does (#335).
  */
 function noSpareCashCause(outgoingsShortfall: number): string {
   return outgoingsShortfall > 0
-    ? `Your outgoings are ${fmt(outgoingsShortfall)}/month more than your take-home pay, so there's nothing left to save from. Trimming them, or a higher take-home, is the first step.`
+    ? `Your outgoings are ${fmtAtLeastOnePound(outgoingsShortfall)}/month more than your take-home pay, so there's nothing left to save from. Trimming them, or a higher take-home, is the first step.`
     : "Your outgoings use all of your take-home pay, so there's nothing left to save from."
 }
 
@@ -295,9 +296,13 @@ function noSpareCashCause(outgoingsShortfall: number): string {
  * mode can reach it with a positive rate — a share of £0 is £0 — but it is
  * written from the result rather than the rate mode, so a £0 fixed amount on
  * an over-committed budget is answered by the budget too.
+ *
+ * Spare cash is judged to the penny: outgoings in pence that exactly match
+ * take-home can leave a float remainder such as 2e-13, which is nothing to
+ * save from all the same.
  */
 function hasNothingToSaveFrom(c: CopyContext): boolean {
-  return !c.isFeasible && c.spareCash === 0
+  return !c.isFeasible && Math.round(c.spareCash * 100) === 0
 }
 
 /** Saving up, "how long will it take?" — the share-of-spare-cash flow. */
