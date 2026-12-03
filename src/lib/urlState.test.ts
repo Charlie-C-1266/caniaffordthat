@@ -372,6 +372,15 @@ describe('hydrateStateFromUrl — a goal without the mode toggle keeps its own m
     expect(hydrateStateFromUrl('?goalId=car&itemPrice=15000&mode=save').mode).toBe('monthly')
   })
 
+  it('leaves the mode alone on a link to a disabled "soon" goal, which is ignored altogether', () => {
+    // The mortgage goal has no toggle and defaults to monthly, but a link to it
+    // falls back to the goal picker, so its default must not override the
+    // link's own mode.
+    const state = hydrateStateFromUrl('?goalId=mortgage&itemPrice=900&mode=save')
+    expect(state.goalId).toBe(DEFAULT_STATE.goalId)
+    expect(state.mode).toBe('save')
+  })
+
   it.each([
     ['a missing mode param', '?goalId=emergency&takeHome=2500'],
     ['an invalid mode value', '?goalId=emergency&takeHome=2500&mode=sideways'],

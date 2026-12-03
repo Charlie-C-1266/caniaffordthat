@@ -21,6 +21,10 @@ const fixedAmount = (overrides: Partial<CalculatorState> = {}) =>
     ...overrides,
   })
 
+/** #342's repro state: an emergency fund on £2,500 take-home with £1,000 housing, a 3-month cushion and a 12-month term that only finance would read. */
+const emergency = (overrides: Partial<CalculatorState>) =>
+  makeState({ goalId: 'emergency', takeHome: '2500', housing: '1000', coverMonths: 3, term: 12, rate: 25, growth: 0, ...overrides })
+
 describe('deriveResult', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -668,9 +672,6 @@ describe('deriveResult — the breakdown rows', () => {
     // state carrying `mode: 'monthly'` matched neither and fell into the
     // finance `else`: `paymentForFinance` quoted a loan repayment, with a term,
     // an APR and interest, under copy that called it saving.
-
-    const emergency = (overrides: Partial<CalculatorState>) =>
-      makeState({ goalId: 'emergency', takeHome: '2500', housing: '1000', coverMonths: 3, term: 12, rate: 25, growth: 0, ...overrides })
 
     it.each([
       ['duration', 'duration'],
