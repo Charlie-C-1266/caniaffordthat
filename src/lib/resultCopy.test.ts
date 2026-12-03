@@ -107,3 +107,98 @@ describe('commitmentFitSub', () => {
     expect(commitmentFitSub({ contribution: 500, spareCash: 600, takeHome: 10000, regularSaving: 0 })).toContain("it's tight")
   })
 })
+
+/** The verdict sub-copy for a commitment judged against spare cash alone. */
+const shortfallSub = (contribution: number, spareCash: number, regularSaving = 0) =>
+  commitmentFitSub({ contribution, spareCash, takeHome: spareCash, regularSaving })
+
+// #335: `fmt` rounds to whole pounds, so a commitment that missed spare cash
+// by under 50p produced "No — that's a stretch." above "£500/month is £0 more
+// than your spare cash" — the verdict contradicting its own explanation. Every
+// such figure now has a floor of £1. Above that it rounds to the nearest pound
+// like the figures around it, so the sentence still adds up.
+describe('a positive shortfall never reads as £0 (#335)', () => {
+  it('is the exact sentence from the issue, with the gap no longer £0', () => {
+    expect(shortfallSub(500.4167, 500.2)).toBe('£500/month is £1 more than your spare cash.')
+  })
+
+  it.each([
+    [0.01, '£1'],
+    [0.42, '£1'],
+    [0.49, '£1'],
+    [0.5, '£1'],
+    [0.51, '£1'],
+    [0.99, '£1'],
+    [1, '£1'],
+    [1.01, '£1'],
+    [1.49, '£1'],
+    [1.5, '£2'],
+    [200.25, '£200'],
+    [1234.56, '£1,235'],
+  ])('writes a shortfall of %s as %s', (gap, expected) => {
+    // Only the gap is pinned: `fmt(contribution)` rounds the commitment to
+    // the nearest pound as it always has, which is a separate figure.
+    const copy = shortfallSub(500 + gap, 500)
+    expect(copy).toContain(`is ${expected} more than your spare cash.`)
+    expect(copy).not.toContain('£0 more')
+  })
+
+  it('reads as a share of take-home, not a shortfall, when the commitment exactly fits', () => {
+    // The boundary: `contribution > spareCash` is false, so there is no gap
+    // to round and the band copy answers instead.
+    const copy = shortfallSub(500, 500)
+    expect(copy).not.toContain('more than your spare cash')
+    expect(copy).toContain('% of your take-home pay')
+  })
+
+  it('never quotes a £0 pause either, when the reversible saving is under £1', () => {
+    // `pausingWouldClose` has already decided the saving is above zero and
+    // covers the gap, so "paused the £0/month you currently save" would be as
+    // self-contradictory as the £0 shortfall.
+    const copy = shortfallSub(500.3, 500, 0.4)
+    expect(copy).toBe('£500/month is £1 more than your spare cash. It would fit if you paused the £1/month you currently save.')
+    expect(copy).not.toContain('£0/month')
+  })
+
+  it('leaves a whole-pound shortfall and pause amount exactly as they read today', () => {
+    // Only a figure below £1 is changed, so the existing copy is untouched.
+    expect(shortfallSub(800, 500, 400)).toBe(
+      '£800/month is £300 more than your spare cash. It would fit if you paused the £400/month you currently save.',
+    )
+  })
+
+  it('quotes the pause amount as the REGULAR SAVING row does, to the nearest pound', () => {
+    // Rounded up, £150.40 read "paused the £151/month" above a £150 row.
+    expect(shortfallSub(600, 500, 150.4)).toContain('paused the £150/month you currently save')
+  })
+
+  it.each([
+    [1200.25, 1000],
+    [1200.49, 1000],
+    [1200.5, 1000],
+    [1200.75, 1000],
+  ])('quotes a gap that is the difference of the two figures shown beside it (%s against %s)', (contribution, spareCash) => {
+    const shown = /^£([\d,]+)\/month is £([\d,]+) more/.exec(shortfallSub(contribution, spareCash))!
+    const [commitment, gap] = [shown[1], shown[2]].map((figure) => Number(figure.replace(',', '')))
+    expect(gap).toBe(commitment - spareCash)
+  })
+
+  it('is not pushed up a pound by floating-point noise on an exact gap', () => {
+    // £1,500.07 take-home less £900.07 housing is £600 spare, stored a hair under.
+    const spareCash = 1500.07 - 900.07
+    expect(1500 - spareCash).toBeGreaterThan(900)
+    expect(shortfallSub(1500, spareCash)).toContain('is £900 more than your spare cash.')
+  })
+
+  it.each([
+    [0.4, '£1'],
+    [1, '£1'],
+    [1.2, '£1'],
+    [150.4, '£150'],
+    [400, '£400'],
+  ])('writes a pause amount of %s as %s in the emergency fund wording too', (saving, expected) => {
+    // pauseOtherSavingHint is the fund's own wording of the same sentence, so
+    // it has to round the same way.
+    expect(pauseOtherSavingHint(0.3, saving)).toBe(` It would fit if you paused the ${expected}/month you put into other savings.`)
+  })
+})

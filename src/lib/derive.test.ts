@@ -618,6 +618,73 @@ describe('deriveResult — infeasible and boundary plans', () => {
     expect(result?.verdictSub).not.toMatch(/NaN|Infinity/)
   })
 
+  describe('a sub-50p shortfall never reads as £0 (#335)', () => {
+    // `fmt` rounds to whole pounds, so a commitment that missed spare cash by
+    // under 50p gave "No — that's a stretch." above "… is £0 more than your
+    // spare cash". Every flow that quotes a shortfall is checked here, through
+    // deriveResult rather than the copy helper, so the repro links in the
+    // issue are what is actually pinned.
+
+    it('goal-date saving: the repro link from the issue', () => {
+      // £6,005 over 12 months is £500.4167/month against £500.20 spare cash —
+      // a 21.67p gap. The link is ?goalId=holiday&mode=save&saveFlavor=goal
+      // &itemPrice=6005&takeHome=500.20&goalMonths=12&growth=0.
+      const result = deriveResult(
+        makeState({
+          goalId: 'holiday',
+          mode: 'save',
+          saveFlavor: 'goal',
+          itemPrice: '6005',
+          takeHome: '500.20',
+          goalMonths: 12,
+          growth: 0,
+        }),
+      )!
+      expect(result.fits).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.verdictSub).toBe('£500/month is £1 more than your spare cash.')
+      expect(result.verdictSub).not.toContain('£0 more')
+    })
+
+    it('finance: the same shortfall on a monthly plan', () => {
+      const result = deriveResult(
+        makeState({ goalId: 'big', mode: 'monthly', itemPrice: '6005', takeHome: '500.20', term: 12, growth: 0 }),
+      )!
+      expect(result.fits).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.verdictSub).toBe('£500/month is £1 more than your spare cash.')
+      expect(result.verdictSub).not.toContain('£0 more')
+    })
+
+    it("the emergency fund's goal-date wording, which has its own sentence", () => {
+      // Essentials of £500.20/month, a 12-month cushion (£6,002.40) wanted in
+      // 12 months: £500.20/month needed against £499.80 spare cash — a 40p gap.
+      const result = deriveResult(
+        makeState({
+          goalId: 'emergency',
+          mode: 'save',
+          saveFlavor: 'goal',
+          takeHome: '1000',
+          housing: '500.20',
+          coverMonths: 12,
+          goalMonths: 12,
+          growth: 0,
+        }),
+      )!
+      expect(result.fits).toBe(false)
+      expect(result.verdictSub).toContain('more than your spare cash — a later date needs less each month.')
+      expect(result.verdictSub).not.toContain('£0 more')
+      expect(result.verdictSub).toContain('is £1 more')
+    })
+
+    it('leaves a whole-pound shortfall exactly as it reads today', () => {
+      // The guard against over-zealous rounding: £1,000/month against £500
+      // spare cash is a clean £500 gap, and must still say so.
+      const result = deriveResult(makeState({ goalId: 'big', mode: 'monthly', itemPrice: '12000', takeHome: '500', term: 12, growth: 0 }))!
+      expect(result.verdictSub).toBe('£1,000/month is £500 more than your spare cash.')
+    })
+  })
+
   it('says "1 month" in the singular when the plan takes exactly one month', () => {
     // Saving the whole target in one go: months === 1, the singular side of
     // monthsLabel, which every other test's multi-month plan skips.
