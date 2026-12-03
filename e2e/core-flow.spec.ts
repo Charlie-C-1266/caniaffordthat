@@ -185,4 +185,36 @@ test.describe('core flow', () => {
     // The advice that could not be acted on.
     await expect(page.getByText(/Increase how much you save each month/)).toHaveCount(0)
   })
+
+  test('a fixed monthly saving above spare cash is a No, not a Yes (#349)', async ({ page }) => {
+    // Driven through the Plan step's own Fixed amount field, which is where
+    // the contradiction was visible: its caption said "That's more than your
+    // £2,000 spare cash a month" while the result said "Yes".
+    await goToPlan(page, { itemPrice: '500', takeHome: '2000' })
+
+    await page.getByRole('button', { name: 'Fixed amount' }).click()
+    await page.getByLabel('Monthly saving').fill('5000')
+
+    // The step's warning, which the result used to disagree with.
+    await expect(page.getByText("That's more than your £2,000 spare cash a month.")).toBeVisible()
+
+    await goToResult(page)
+
+    await expect(page.getByText(/No — that's a stretch/)).toBeVisible()
+    await expect(page.getByText('£5,000/month is £3,000 more than your spare cash.')).toBeVisible()
+    await expect(page.getByText(/Yes — it's within reach/)).toHaveCount(0)
+    await expect(page.getByText(/gets you there by/)).toHaveCount(0)
+    // The timeline is still shown, so the arithmetic remains visible.
+    await expect(page.getByText("Saving £5,000/month, you'll reach £500 by then.")).toBeVisible()
+  })
+
+  test('a one-month finance term reads "over 1 month", not "1 months" (#352)', async ({ page }) => {
+    // The repro link from #352. The term slider's floor is 1 month, so this is
+    // reachable from the UI; a shared link gets there without dragging it.
+    await page.goto('/?goalId=big&mode=monthly&itemPrice=1200&takeHome=2500&term=1&growth=0')
+    await goToResult(page)
+
+    await expect(page.getByText('Financing £1,200 at 0% APR over 1 month.')).toBeVisible()
+    await expect(page.getByText(/over 1 months/)).toHaveCount(0)
+  })
 })

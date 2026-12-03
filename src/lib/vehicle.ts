@@ -320,10 +320,17 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
   let subheadline: string
   switch (method) {
     case 'cash':
+      // `deposit` is clamped to the price, so savings at or above it leave
+      // nothing upfront. "£0 upfront after your £10,000 deposit" read as a
+      // payment that isn't being made (#353), so say what actually happened.
+      // `upfront === 0` implies `deposit > 0`, since a result needs a price
+      // above zero to exist at all.
       subheadline =
-        deposit > 0
-          ? `${fmt(upfront)} upfront after your ${fmt(deposit)} deposit / part-exchange, then ${runningLine}.`
-          : `${fmt(upfront)} upfront, then ${runningLine}.`
+        upfront === 0
+          ? `Your ${fmt(deposit)} deposit / part-exchange covers the whole price, so there's nothing left to pay upfront. Then ${runningLine}.`
+          : deposit > 0
+            ? `${fmt(upfront)} upfront after your ${fmt(deposit)} deposit / part-exchange, then ${runningLine}.`
+            : `${fmt(upfront)} upfront, then ${runningLine}.`
       break
     case 'pcp': {
       // A zero balloon (a "quote" left blank) would read absurdly as
@@ -352,7 +359,13 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
     )
   }
   if (method === 'cash') {
-    notes.push(`Paying ${fmt(upfront)} upfront is the cheapest way to buy — just make sure it still leaves you an emergency cushion.`)
+    // Naming a £0 payment as "the cheapest way to buy" is meaningless, so the
+    // covered-outright case keeps the cushion warning and drops the figure.
+    notes.push(
+      upfront === 0
+        ? "Your savings cover the car outright — just make sure what's left still leaves you an emergency cushion."
+        : `Paying ${fmt(upfront)} upfront is the cheapest way to buy — just make sure it still leaves you an emergency cushion.`,
+    )
   }
 
   return {

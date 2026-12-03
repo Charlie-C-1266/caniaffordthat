@@ -49,6 +49,30 @@ interface CopyContext {
 
 const monthsLabel = (n: number) => `${n} month${n === 1 ? '' : 's'}`
 
+/**
+ * A figure a verdict has already decided is positive, written so it can never
+ * read as £0.
+ *
+ * `fmt` rounds to whole pounds, so a commitment that misses spare cash by
+ * under 50p produced "No — that's a stretch." above "£500/month is £0 more
+ * than your spare cash" — the verdict and its own explanation contradicting
+ * each other (#335).
+ *
+ * It rounds to the nearest pound like every other figure on the card, with a
+ * floor of £1. Rounding every gap *up* would also avoid the £0, but the
+ * sentence would stop adding up: £1,200.25 against £1,000 spare would read
+ * "£1,200/month is £201 more", and floating-point noise on an exact £900 gap
+ * (900.0000000000001) would make it £901. Falling back to pence would put one
+ * exact figure in a sentence of rounded ones.
+ *
+ * Used for every such figure, so they cannot drift apart: the shortfall in
+ * `commitmentFitSub`, the emergency fund's goal-date shortfall, and the
+ * reversible saving the pause hints quote — which `pausingWouldClose` has
+ * already established is above zero, and where "paused the £0/month you
+ * currently save" would be just as nonsensical.
+ */
+const fmtAtLeastOnePound = (n: number) => fmt(Math.max(1, n))
+
 /** Standard "Yes / No" verdict shared by every non-emergency kind (and the vehicle flow). */
 export const withinReachVerdict = (isAffordable: boolean) => (isAffordable ? "Yes — it's within reach." : "No — that's a stretch.")
 
@@ -77,7 +101,7 @@ function pausingWouldClose(shortfall: number, regularSaving: number): boolean {
  */
 export function pauseSavingHint(shortfall: number, regularSaving: number): string {
   if (!pausingWouldClose(shortfall, regularSaving)) return ''
-  return ` It would fit if you paused the ${fmt(regularSaving)}/month you currently save.`
+  return ` It would fit if you paused the ${fmtAtLeastOnePound(regularSaving)}/month you currently save.`
 }
 
 /**
@@ -87,7 +111,7 @@ export function pauseSavingHint(shortfall: number, regularSaving: number): strin
  */
 export function pauseOtherSavingHint(shortfall: number, regularSaving: number): string {
   if (!pausingWouldClose(shortfall, regularSaving)) return ''
-  return ` It would fit if you paused the ${fmt(regularSaving)}/month you put into other savings.`
+  return ` It would fit if you paused the ${fmtAtLeastOnePound(regularSaving)}/month you put into other savings.`
 }
 
 /**
@@ -99,7 +123,7 @@ export function pauseOtherSavingHint(shortfall: number, regularSaving: number): 
 export function commitmentFitSub({ contribution, spareCash, takeHome, regularSaving }: FitCopyInput): string {
   if (contribution > spareCash) {
     const shortfall = contribution - spareCash
-    return `${fmt(contribution)}/month is ${fmt(shortfall)} more than your spare cash.${pauseSavingHint(shortfall, regularSaving)}`
+    return `${fmt(contribution)}/month is ${fmtAtLeastOnePound(shortfall)} more than your spare cash.${pauseSavingHint(shortfall, regularSaving)}`
   }
   const { band, shareOfTakeHome } = fitReading({ contribution, spareCash, takeHome })
   const opening = `${fmt(contribution)}/month is ${Math.round(shareOfTakeHome * 100)}% of your take-home pay`
@@ -200,7 +224,7 @@ function emergencyCopy(c: CopyContext): ResultCopy {
       // rather than away from it. The wording says "other savings" so the
       // sentence can only be read that way, and the later-date route is
       // offered first: it keeps the other saving intact.
-      verdictSub = `${fmt(c.contribution)}/month to hit ${addMonths(c.months)} is ${fmt(shortfall)} more than your spare cash — a later date needs less each month.${pauseOtherSavingHint(shortfall, c.regularSaving)}`
+      verdictSub = `${fmt(c.contribution)}/month to hit ${addMonths(c.months)} is ${fmtAtLeastOnePound(shortfall)} more than your spare cash — a later date needs less each month.${pauseOtherSavingHint(shortfall, c.regularSaving)}`
     }
   } else {
     isAffordable = c.isFeasible && c.months <= AFFORDABILITY_MONTHS_CAP
@@ -278,20 +302,32 @@ function hasNothingToSaveFrom(c: CopyContext): boolean {
 
 /** Saving up, "how long will it take?" — the share-of-spare-cash flow. */
 function durationCopy(c: CopyContext): ResultCopy {
-  const isAffordable = c.isFeasible && c.months <= AFFORDABILITY_MONTHS_CAP
+  // `fits` is the new third condition (#349). In percent mode it is always
+  // true — a share of spare cash cannot exceed it — so this only bites on a
+  // typed fixed amount, which the timeline alone said nothing about: saving
+  // £5,000/month out of £2,000 spare cash reaches a £500 target quickly, and
+  // the plan was called affordable on that basis alone.
+  const isAffordable = c.isFeasible && c.months <= AFFORDABILITY_MONTHS_CAP && c.fits
   return {
     isAffordable,
     // A met target never reaches here (alreadyCoveredCopy answers it), so a
-    // feasible plan always has at least one month to name.
+    // feasible plan always has at least one month to name. The timeline is
+    // kept even when the saving doesn't fit, so the arithmetic stays visible.
     headline: c.isFeasible ? `${monthsLabel(c.months)} — ${addMonths(c.months)}` : '',
     subheadline: c.isFeasible ? `Saving ${fmt(c.contribution)}/month, you'll reach ${fmt(c.grossTarget)} by then.` : '',
     verdictSub: hasNothingToSaveFrom(c)
       ? noSpareCashCause(c.outgoingsShortfall)
       : !c.isFeasible
         ? 'Increase how much you save each month, or lower the price.'
-        : c.months > AFFORDABILITY_MONTHS_CAP
-          ? `That's over ${Math.round(AFFORDABILITY_MONTHS_CAP / 12)} years — try saving a bigger share each month.`
-          : `Saving ${fmt(c.contribution)}/month gets you there by ${addMonths(c.months)}.`,
+        : !c.fits
+          ? // The shortfall is the more specific reason, so it is named ahead of
+            // the 60-month cap, and in the shared wording goal-date saving,
+            // finance and the vehicle flow already use for a commitment that
+            // doesn't fit — including its pause-your-saving hint.
+            fitsVerdictSub(c)
+          : c.months > AFFORDABILITY_MONTHS_CAP
+            ? `That's over ${Math.round(AFFORDABILITY_MONTHS_CAP / 12)} years — try saving a bigger share each month.`
+            : `Saving ${fmt(c.contribution)}/month gets you there by ${addMonths(c.months)}.`,
     verdictText: withinReachVerdict(isAffordable),
     resultEyebrow: 'Time to save up',
   }
@@ -314,7 +350,7 @@ function financeCopy(c: CopyContext): ResultCopy {
   return {
     isAffordable: c.fits,
     headline: `${fmt(c.contribution)}/mo`,
-    subheadline: `Financing ${fmt(c.target)} at ${c.growth}% APR over ${c.months} months.`,
+    subheadline: `Financing ${fmt(c.target)} at ${c.growth}% APR over ${monthsLabel(c.months)}.`,
     verdictSub: fitsVerdictSub(c),
     verdictText: withinReachVerdict(c.fits),
     resultEyebrow: 'Monthly payment plan',

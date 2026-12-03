@@ -185,12 +185,31 @@ describe('VehiclePurchaseStep cash summary', () => {
     expect(screen.queryByText(/deposit \/ part-exchange/)).toBeNull()
   })
 
-  it('caps a deposit larger than the price, rather than showing a negative figure', () => {
-    // Someone part-exchanging a car worth more than the one they're buying.
-    renderStep({ vehicleMethod: 'cash', savings: '25000' })
+  it.each([
+    ['exactly covering the price', PRICE],
+    ['larger than the price', '25000'],
+  ])('says a deposit %s covers it outright, rather than naming a £0 payment', (_label, savings) => {
+    // Someone part-exchanging a car worth as much as, or more than, the one
+    // they're buying. The deposit is still capped at the price — no negative
+    // figure — but "That's £0 on the day" named a payment that isn't being
+    // made (#353).
+    renderStep({ vehicleMethod: 'cash', savings })
 
-    expect(screen.getByText(fmt(0))).toBeTruthy()
-    expect(screen.getByText(/after your £18,000 deposit \/ part-exchange/)).toBeTruthy()
+    expect(screen.getByText(/deposit \/ part-exchange covers the whole price/)).toBeTruthy()
+    expect(screen.getByText(fmt(18000))).toBeTruthy() // the capped deposit, not the price - deposit of £0
+    expect(screen.queryByText(fmt(0))).toBeNull()
+    expect(screen.queryByText(/That's .* on the day/)).toBeNull()
+    expect(document.body.textContent).not.toContain('-£')
+  })
+
+  it('keeps the "on the day" wording when the deposit is £1 short of the price', () => {
+    // The boundary just below: there is still a pound to hand over, so
+    // today's copy is exactly what it should say.
+    renderStep({ vehicleMethod: 'cash', savings: '17999' })
+
+    expect(screen.getByText(fmt(1))).toBeTruthy()
+    expect(screen.getByText(/after your £17,999 deposit \/ part-exchange/)).toBeTruthy()
+    expect(screen.queryByText(/covers the whole price/)).toBeNull()
   })
 
   it('asks for the price instead of computing against nothing', () => {
