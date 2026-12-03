@@ -103,6 +103,12 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     contribution = target === 0 ? 0 : state.rateMode === 'amount' ? num(state.monthlyAmount) : spareCash * (state.rate / 100)
     months = monthsToSave(target, contribution, state.growth)
     isFeasible = months !== Infinity
+    // A share of spare cash can never exceed it, so percent mode always fits
+    // by construction. A typed fixed amount can, and used to be waved through
+    // as affordable while the Plan step's own caption said "That's more than
+    // your £2,000 spare cash a month" (#349) — the same question every other
+    // flow asks of a committed £/month.
+    fits = state.rateMode === 'amount' ? contribution <= spareCash : true
   } else if (isGoal) {
     months = Math.max(1, state.goalMonths)
     contribution = contributionForGoal(target, months, state.growth)

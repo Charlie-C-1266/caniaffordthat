@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { buildShareParams, hydrateStateFromUrl, startOverUrl, STRING_FIELDS } from './urlState'
 import { DEFAULT_STATE } from '../state/defaults'
 import { payProfileOf, takeHomeFor, OFFERED_PENSION_ARRANGEMENTS, STUDENT_LOAN_PLANS } from './payProfile'
 import { monthlyTakeHomeFromGross } from './salary'
 import { CURRENT_TAX_YEAR } from './taxYears'
 import { ITEM_NAME_MAX_LENGTH } from './fields'
+import { addMonths, goalMonthsCeiling, monthYearFromMonths } from './calculations'
 import { TERM_RANGES } from './vehicle'
 import * as sliderRanges from './sliderRanges'
 import {
@@ -181,15 +182,16 @@ describe("hydrateStateFromUrl — each slider's bounds", () => {
 })
 
 /**
- * One row per NUMBER_FIELDS key: the grid a hydrated value has to land on, and
- * a link whose goal and mode make that the active control. `goalMonths` has no
- * slider and no ceiling — the goal-date field produces it — but the UI can only
- * ever hand it a whole number of months, so it is on a grid too.
+ * One row per numeric shared field: the grid a hydrated value has to land on,
+ * and a link whose goal and mode make that the active control. `goalMonths`
+ * has no slider — the goal-date field produces it — so its grid is what that
+ * field can express: next month at the floor, December 9999 at the ceiling
+ * (#336), in whole months.
  */
 const SNAP_GRIDS = [
   { param: 'rate', grid: SAVE_RATE_RANGE, link: '?goalId=big&mode=save&itemPrice=900' },
   { param: 'growth', grid: APR_RANGE, link: '?goalId=big&mode=monthly&itemPrice=900' },
-  { param: 'goalMonths', grid: { min: 1, max: Infinity, step: 1 }, link: '?goalId=big&mode=save&saveFlavor=goal&itemPrice=900' },
+  { param: 'goalMonths', grid: { min: 1, max: goalMonthsCeiling(), step: 1 }, link: '?goalId=big&mode=save&saveFlavor=goal&itemPrice=900' },
   { param: 'term', grid: FINANCE_TERM_RANGE, link: '?goalId=big&mode=monthly&itemPrice=900' },
   { param: 'coverMonths', grid: COVER_MONTHS_RANGE, link: '?goalId=emergency&mode=save' },
   { param: 'vehicleAge', grid: VEHICLE_AGE_RANGE, link: '?goalId=car&itemPrice=9000' },
@@ -283,10 +285,11 @@ describe("hydrateStateFromUrl — each slider's steps", () => {
     expect(hydrateStateFromUrl(`${link}NaN`).pensionPercent).toBe(DEFAULT_STATE.pensionPercent)
     expect(hydrateStateFromUrl(`${link}Infinity`).pensionPercent).toBe(DEFAULT_STATE.pensionPercent)
     expect(hydrateStateFromUrl(`${link}lots`).pensionPercent).toBe(DEFAULT_STATE.pensionPercent)
-    // An empty value and a vanishingly small one both parse as a finite 0, so
-    // they clamp to the floor rather than falling back. Snapping leaves the
-    // floor where it was, so both answers are the same as before #319.
-    expect(hydrateStateFromUrl(`${link}`).pensionPercent).toBe(PENSION_PERCENT_RANGE.min)
+    // An empty value used to parse as a finite 0 and clamp up to the floor;
+    // since #337 it falls back to the default like the enum and money params.
+    // A vanishingly small *figure* still clamps to the floor — it names a
+    // number, it is just below the range.
+    expect(hydrateStateFromUrl(`${link}`).pensionPercent).toBe(DEFAULT_STATE.pensionPercent)
     expect(hydrateStateFromUrl(`${link}1e-9`).pensionPercent).toBe(PENSION_PERCENT_RANGE.min)
     // Scientific notation that names an on-step value is honoured as written.
     expect(hydrateStateFromUrl(`${link}5e0`).pensionPercent).toBe(5)
@@ -322,7 +325,7 @@ describe("hydrateStateFromUrl — each slider's steps", () => {
     }
   })
 
-  it('never alters a whole number of goalMonths, which has no ceiling to be held to', () => {
+  it('never alters a whole number of goalMonths that the goal-date field can show', () => {
     for (const months of [1, 2, 6, 12, 18, 24, 60, 120, 600]) {
       const params = buildShareParams({ ...DEFAULT_STATE, goalId: 'big', saveFlavor: 'goal', goalMonths: months })
       expect(hydrateStateFromUrl(`?${params.toString()}`).goalMonths).toBe(months)
@@ -398,6 +401,189 @@ describe('hydrateStateFromUrl — a goal without the mode toggle keeps its own m
     const state = hydrateStateFromUrl('?goalId=emergency&takeHome=2500&mode=monthly&term=999')
     expect(state.mode).toBe('save')
     expect(state.term).toBe(FINANCE_TERM_RANGE.max)
+  })
+})
+
+describe('hydrateStateFromUrl — a numeric param that names no figure (#337)', () => {
+  // `Number('')` and `Number('   ')` are 0, not NaN, so a truncated or
+  // hand-edited link used to clamp *up* to the slider's minimum: a 1-month
+  // cushion, a 1% saving rate, a 1-month term. The enum and money params
+  // already fall back to the default; these now do too.
+
+  it.each(SNAP_GRIDS)('falls $param back to its default when the param is blank, not to the slider floor', ({ param, link }) => {
+    const fallback = hydrateStateFromUrl(link)[param] // the key absent altogether — unchanged behaviour
+    expect(fallback).toBe(DEFAULT_STATE[param])
+
+    for (const blank of ['', '%20%20', '+', '%09', '%0A%20']) {
+      expect(hydrateStateFromUrl(`${link}&${param}=${blank}`)[param]).toBe(fallback)
+    }
+  })
+
+  it.each(SNAP_GRIDS)('still reads an explicit 0 or a negative $param as a figure and clamps it to the floor', ({ param, grid, link }) => {
+    // The point of the fix is to tell "no value given" from "a value out of
+    // range". A real 0 must not be swallowed with the blanks.
+    for (const raw of ['0', '-0', '-5', '-999', '0.0']) {
+      expect(hydrateStateFromUrl(`${link}&${param}=${raw}`)[param]).toBe(grid.min)
+    }
+  })
+
+  it.each(SNAP_GRIDS)('trims surrounding whitespace off an otherwise valid $param', ({ param, grid, link }) => {
+    // `?term=%2012%20` plainly means 12, and `Number()` already trimmed it —
+    // the trim now happens explicitly, before the blank check.
+    const onStep = Number((grid.min + 2 * grid.step).toFixed(2))
+    expect(hydrateStateFromUrl(`${link}&${param}=%20${onStep}%20`)[param]).toBe(onStep)
+    expect(hydrateStateFromUrl(`${link}&${param}=%0A${onStep}%09`)[param]).toBe(onStep)
+  })
+
+  it.each(SNAP_GRIDS)('refuses a $param written in a form no slider value can take', ({ param, link }) => {
+    // `Number('0x10')` is 16 and `Number('1_000')` is NaN; `'Infinity'` and
+    // `'1e999'` are not finite. All four fall back to the default rather than
+    // loading a figure the control could not have produced.
+    for (const raw of ['0x10', '0b11', '1_000', 'Infinity', '-Infinity', '1e999', 'NaN', '12px', '1,200', '5.']) {
+      expect(hydrateStateFromUrl(`${link}&${param}=${raw}`)[param]).toBe(DEFAULT_STATE[param])
+    }
+  })
+
+  it('keeps a sign, an exponent or a bare leading point, each of which names a figure', () => {
+    expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&term=%2B24').term).toBe(24)
+    expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&term=2.4e1').term).toBe(24)
+    expect(hydrateStateFromUrl('?goalId=big&mode=monthly&itemPrice=900&growth=.5').growth).toBe(0.5)
+  })
+
+  it("lands a blank vehicle term on the method default, inside that method's own range", () => {
+    // `term` is the one numeric field whose range is narrowed after hydration,
+    // so a blank one has to come out inside TERM_RANGES[method] too.
+    for (const method of ['pcp', 'hp', 'loan'] as const) {
+      const state = hydrateStateFromUrl(`?goalId=car&vehicleMethod=${method}&itemPrice=15000&term=`)
+      expect(state.term).toBe(DEFAULT_STATE.term)
+      expect(state.term).toBeGreaterThanOrEqual(TERM_RANGES[method].min)
+      expect(state.term).toBeLessThanOrEqual(TERM_RANGES[method].max)
+    }
+  })
+
+  it('leaves the rest of a link intact when one numeric param is blank', () => {
+    // The repro from #337, with the money fields alongside: only the blank
+    // keys fall back, and nothing else is disturbed.
+    const state = hydrateStateFromUrl('?goalId=emergency&takeHome=2500&housing=800&coverMonths=&rate=&goalMonths=&term=')
+    expect(state.coverMonths).toBe(DEFAULT_STATE.coverMonths) // 3, not 1
+    expect(state.rate).toBe(DEFAULT_STATE.rate) // 25, not 1
+    expect(state.goalMonths).toBe(DEFAULT_STATE.goalMonths) // 12, not 1
+    expect(state.term).toBe(DEFAULT_STATE.term) // 12, not 1
+    expect(state.goalId).toBe('emergency')
+    expect(state.takeHome).toBe('2500')
+    expect(state.housing).toBe('800')
+  })
+})
+
+describe('hydrateStateFromUrl — goalMonths cannot outrun the goal-date field (#336)', () => {
+  // `goalMonths` had a floor of 1 and no ceiling, on the belief that the
+  // goal-date field accepts any future date. It doesn't: MonthYearInput takes
+  // a 7-character MM-YYYY, so December 9999 is as far as it goes. Past about
+  // 3.3 million months the underlying Date overflows and the result read
+  // "To have £1,000 by Invalid Date"; well before that the figure names a
+  // year the field could not show.
+
+  // A fixed clock, because the ceiling is counted from the current month.
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 6, 15)) // 15 July 2026
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const LINK = '?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=1000&takeHome=2000&goalMonths='
+
+  const goalMonthsFrom = (raw: string) => hydrateStateFromUrl(`${LINK}${raw}`).goalMonths
+
+  it('keeps the ceiling itself — December 9999, the last month the field can express', () => {
+    const ceiling = goalMonthsCeiling()
+    expect(goalMonthsFrom(String(ceiling))).toBe(ceiling)
+    expect(monthYearFromMonths(ceiling)).toBe('12-9999')
+    expect(addMonths(ceiling)).toBe('December 9999')
+  })
+
+  it.each([
+    ['one past the ceiling', () => String(goalMonthsCeiling() + 1)],
+    ['the 1e5 from the issue, whose date reads 03-10360', () => '1e5'],
+    ['the 1e7 from the repro link', () => '1e7'],
+    ['1e308', () => '1e308'],
+  ])('clamps %s down to the ceiling', (_label, raw) => {
+    // Clamped, not defaulted: the value names a real figure, it is just past
+    // the end of the range, which is what the clamp is for.
+    expect(goalMonthsFrom(raw())).toBe(goalMonthsCeiling())
+  })
+
+  it.each(['Infinity', '-Infinity', 'NaN'])('falls %s back to the default, as before', (raw) => {
+    // Not finite, so it never names a figure to clamp — unchanged behaviour.
+    expect(goalMonthsFrom(raw)).toBe(DEFAULT_STATE.goalMonths)
+  })
+
+  it.each(['0', '-1', '-999'])('still lifts %s to the floor of 1, as before', (raw) => {
+    expect(goalMonthsFrom(raw)).toBe(1)
+  })
+
+  it('leaves a normal value such as 12 exactly as written', () => {
+    expect(goalMonthsFrom('12')).toBe(12)
+    expect(addMonths(12)).toBe('July 2027')
+  })
+
+  it('never hydrates a goalMonths that the date helpers cannot render', () => {
+    // The general rule, stated over the awkward values in one sweep rather
+    // than one date at a time: whatever a link carries, the result's
+    // "To have £X by …" line and the goal-date field both get a real date.
+    const raws = [
+      '1',
+      '12',
+      '600',
+      '3300000',
+      '1e5',
+      '1e7',
+      '1e21',
+      '1e308',
+      '95677',
+      '99999999',
+      String(goalMonthsCeiling()),
+      String(goalMonthsCeiling() + 1),
+      '0',
+      '-5',
+      'NaN',
+      'Infinity',
+      '',
+      'lots',
+    ]
+
+    for (const raw of raws) {
+      const { goalMonths } = hydrateStateFromUrl(`${LINK}${raw}`)
+      expect(Number.isInteger(goalMonths), `${raw} hydrated to ${goalMonths}`).toBe(true)
+      expect(goalMonths).toBeGreaterThanOrEqual(1)
+      expect(goalMonths).toBeLessThanOrEqual(goalMonthsCeiling())
+      expect(addMonths(goalMonths), `addMonths for ${raw}`).not.toContain('Invalid Date')
+      expect(addMonths(goalMonths), `addMonths for ${raw}`).not.toContain('NaN')
+      // The field has to be able to show it too: a complete MM-YYYY with a
+      // four-digit year, which is the shape MonthYearInput holds.
+      expect(monthYearFromMonths(goalMonths), `monthYearFromMonths for ${raw}`).toMatch(/^(0[1-9]|1[0-2])-\d{4}$/)
+    }
+  })
+
+  it.each([
+    ['December', new Date(2026, 11, 20), 95676], // (9999 - 2026) * 12 + (12 - 12)
+    ['January', new Date(2027, 0, 5), 95675], // (9999 - 2027) * 12 + (12 - 1) — one month nearer
+  ])('recomputes the ceiling across a %s clock change rather than freezing it', (_label, now, expected) => {
+    // The ceiling counts from the current month, so it falls by one each month.
+    // Frozen at import, a tab left open over New Year would hold the old one.
+    vi.setSystemTime(now)
+    expect(goalMonthsCeiling()).toBe(expected)
+    expect(goalMonthsFrom('1e7')).toBe(expected)
+    expect(monthYearFromMonths(goalMonthsFrom('1e7'))).toBe('12-9999')
+  })
+
+  it('leaves links for in-range goal dates unchanged through a full round-trip', () => {
+    for (const months of [1, 2, 12, 36, 600, 95676, goalMonthsCeiling()]) {
+      const params = buildShareParams({ ...DEFAULT_STATE, goalId: 'big', saveFlavor: 'goal', goalMonths: months })
+      expect(hydrateStateFromUrl(`?${params.toString()}`).goalMonths).toBe(months)
+    }
   })
 })
 
@@ -618,7 +804,7 @@ describe('hydrateStateFromUrl — vehicle finance term', () => {
   })
 
   it("leaves a cash link's term as read — cash has no term range", () => {
-    // 84 is the generic NUMBER_FIELDS ceiling, which still applies.
+    // 84 is the generic `numberFields()` ceiling, which still applies.
     expect(hydrateStateFromUrl('?goalId=car&vehicleMethod=cash&term=84').term).toBe(84)
     expect(hydrateStateFromUrl('?goalId=car&vehicleMethod=cash&term=3').term).toBe(3)
   })
