@@ -269,6 +269,16 @@ export function hydrateStateFromUrl(search: string): CalculatorState {
 
   const mode = params.get('mode')
   if (isMode(mode)) state.mode = mode
+  // A goal with no save/finance toggle has exactly one mode the UI can put it
+  // in, so a link must not be able to carry the other one. The emergency fund
+  // is the case that mattered: `mode=monthly` fell through every saving branch
+  // in `deriveResult` into the finance one, which quoted a loan repayment, an
+  // APR and interest under copy that called it saving (#342). It also skipped
+  // the save-mode `growth` clamp below, letting a 30% "savings interest"
+  // through. Same rule as the clamps: a link may not carry a value the inputs
+  // themselves could not produce (#126, #127). The `soon` guard matches the
+  // goalId one above — a disabled goal is ignored, so its mode is too.
+  if (goal && !goal.soon && !goal.allowModeToggle) state.mode = goal.defaultMode
 
   const saveFlavor = params.get('saveFlavor')
   if (isSaveFlavor(saveFlavor)) state.saveFlavor = saveFlavor

@@ -21,6 +21,10 @@ const fixedAmount = (overrides: Partial<CalculatorState> = {}) =>
     ...overrides,
   })
 
+/** #342's repro state: an emergency fund on £2,500 take-home with £1,000 housing, a 3-month cushion and a 12-month term that only finance would read. */
+const emergency = (overrides: Partial<CalculatorState>) =>
+  makeState({ goalId: 'emergency', takeHome: '2500', housing: '1000', coverMonths: 3, term: 12, rate: 25, growth: 0, ...overrides })
+
 describe('deriveResult', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -662,6 +666,70 @@ describe('deriveResult — the breakdown rows', () => {
   // has no item name and is "set aside" rather than saved towards, so it words
   // both its own way.
   const takeHome = '2000'
+
+  describe('the emergency fund is saving whatever mode says (#342)', () => {
+    // `isDuration`/`isGoal` both required `mode === 'save'`, so an emergency
+    // state carrying `mode: 'monthly'` matched neither and fell into the
+    // finance `else`: `paymentForFinance` quoted a loan repayment, with a term,
+    // an APR and interest, under copy that called it saving.
+
+    it.each([
+      ['duration', 'duration'],
+      ['goal date', 'goal'],
+    ] as const)('gives the same result in monthly mode as in save mode (%s flavour)', (_label, saveFlavor) => {
+      const asSave = deriveResult(emergency({ mode: 'save', saveFlavor }))!
+      const asMonthly = deriveResult(emergency({ mode: 'monthly', saveFlavor }))!
+      expect(asMonthly).toEqual(asSave)
+    })
+
+    it('is the expected saving plan for the state behind the repro link', () => {
+      // £2,500 take-home less £1,000 housing is £1,500 spare; 25% of that is
+      // £375/month towards a £3,000 cushion — 8 months, not the £292/month
+      // over 12 the finance formula produced.
+      const result = deriveResult(emergency({ mode: 'monthly', saveFlavor: 'duration' }))!
+      expect(result.contribution).toBe(375)
+      expect(result.months).toBe(8)
+      expect(result.subheadline).toContain('Saving £375/month')
+      expect(result.headline).toContain('8 months')
+    })
+
+    it.each([
+      ['duration, save', 'duration', 'save'],
+      ['duration, monthly', 'duration', 'monthly'],
+      ['goal, save', 'goal', 'save'],
+      ['goal, monthly', 'goal', 'monthly'],
+    ] as const)('leaves totalCost and interestPaid undefined (%s)', (_label, saveFlavor, mode) => {
+      // A cushion is never borrowed, so no emergency result may carry either.
+      const result = deriveResult(emergency({ mode, saveFlavor }))!
+      expect(result.totalCost).toBeUndefined()
+      expect(result.interestPaid).toBeUndefined()
+    })
+
+    it('reaches the saving plan from the shared link in the issue', () => {
+      // End to end: hydration forces the mode back, and the maths guard means
+      // the result would be right even if it had not.
+      const state = hydrateStateFromUrl(
+        '?goalId=emergency&takeHome=2500&housing=1000&coverMonths=3&term=12&saveFlavor=duration&rate=25&mode=monthly&growth=30',
+      )
+      expect(state.mode).toBe('save')
+      const result = deriveResult(state)!
+      expect(result.totalCost).toBeUndefined()
+      expect(result.interestPaid).toBeUndefined()
+      expect(result.subheadline).toMatch(/Saving £\d+\/month, you'll have your 3-month cushion/)
+      // The 30% growth was clamped to the savings slider's 20%, so the plan is
+      // quicker than the 0%-growth 8 months rather than a financed 12.
+      expect(result.months).toBeLessThan(12)
+      expect(result.contribution).toBe(375)
+    })
+
+    it('leaves a real finance goal on the finance formula', () => {
+      // The regression guard: only the emergency fund is forced onto saving.
+      const result = deriveResult(makeState({ goalId: 'big', mode: 'monthly', itemPrice: '1200', takeHome: '2500', term: 12, growth: 0 }))!
+      expect(result.totalCost).toBeCloseTo(1200, 6)
+      expect(result.interestPaid).toBeCloseTo(0, 6)
+      expect(result.subheadline).toContain('Financing')
+    })
+  })
 
   it('names the fund, its gross target and its months of cover for an emergency fund', () => {
     const result = deriveResult(makeState({ goalId: 'emergency', mode: 'save', coverMonths: 6, housing: '750', takeHome }))

@@ -343,6 +343,76 @@ describe("hydrateStateFromUrl — each slider's steps", () => {
   })
 })
 
+describe('hydrateStateFromUrl — a goal without the mode toggle keeps its own mode (#342)', () => {
+  // The emergency fund has `allowModeToggle: false`, so the UI can never put
+  // it in `monthly`. A link could, and then nothing clamped or re-routed it:
+  // `deriveResult` fell through to the finance formula and the save-mode
+  // `growth` clamp was skipped, so a 30% "savings interest" came through too.
+
+  /** The repro link from the issue. */
+  const EMERGENCY_FINANCE_LINK =
+    '?goalId=emergency&takeHome=2500&housing=1000&coverMonths=3&term=12&saveFlavor=duration&rate=25&mode=monthly&growth=30'
+
+  it('forces the emergency fund back to save mode', () => {
+    expect(hydrateStateFromUrl(EMERGENCY_FINANCE_LINK).mode).toBe('save')
+  })
+
+  it('then applies the save-mode growth clamp the finance mode had skipped', () => {
+    // 30% is a legitimate APR but above the savings-interest slider's 20% max,
+    // and that clamp only runs in save mode — so this is the fix's knock-on.
+    const state = hydrateStateFromUrl(EMERGENCY_FINANCE_LINK)
+    expect(state.growth).toBe(SAVINGS_INTEREST_RANGE.max)
+    expect(state.growth).toBeLessThanOrEqual(SAVINGS_INTEREST_RANGE.max)
+    expect(state.growth).toBeGreaterThanOrEqual(SAVINGS_INTEREST_RANGE.min)
+  })
+
+  it('forces the vehicle goal to its own default mode too, for the same reason', () => {
+    // The other goal with no toggle, and the opposite default: its purchase
+    // step asks "how are you paying?", so `save` is just as unreachable there.
+    expect(hydrateStateFromUrl('?goalId=car&itemPrice=15000&mode=save').mode).toBe('monthly')
+  })
+
+  it('leaves the mode alone on a link to a disabled "soon" goal, which is ignored altogether', () => {
+    // The mortgage goal has no toggle and defaults to monthly, but a link to it
+    // falls back to the goal picker, so its default must not override the
+    // link's own mode.
+    const state = hydrateStateFromUrl('?goalId=mortgage&itemPrice=900&mode=save')
+    expect(state.goalId).toBe(DEFAULT_STATE.goalId)
+    expect(state.mode).toBe('save')
+  })
+
+  it.each([
+    ['a missing mode param', '?goalId=emergency&takeHome=2500'],
+    ['an invalid mode value', '?goalId=emergency&takeHome=2500&mode=sideways'],
+    ['mode=save, already correct', '?goalId=emergency&takeHome=2500&mode=save'],
+  ])('leaves the emergency fund in save mode for %s', (_label, link) => {
+    expect(hydrateStateFromUrl(link).mode).toBe('save')
+  })
+
+  it('still honours mode=monthly for a goal that does allow the toggle', () => {
+    // The regression guard: the rule is per goal, not global.
+    for (const goalId of ['holiday', 'luxury', 'big']) {
+      expect(hydrateStateFromUrl(`?goalId=${goalId}&itemPrice=900&mode=monthly`).mode).toBe('monthly')
+      expect(hydrateStateFromUrl(`?goalId=${goalId}&itemPrice=900&mode=save`).mode).toBe('save')
+    }
+  })
+
+  it('keeps an APR above the savings max on a finance link that is allowed to be one', () => {
+    // The flip side of the growth clamp: 30% is fine as an APR, and forcing
+    // the fund to save mode must not have narrowed the real finance flows.
+    expect(hydrateStateFromUrl('?goalId=big&itemPrice=900&mode=monthly&growth=30').growth).toBe(30)
+  })
+
+  it('holds a hostile term on an emergency link to the standard finance ceiling', () => {
+    // The emergency flow shows no term slider at all, so nothing narrows it
+    // further — but the generic NUMBER_FIELDS cap still applies, and nothing
+    // downstream reads it once the fund is back on a saving branch.
+    const state = hydrateStateFromUrl('?goalId=emergency&takeHome=2500&mode=monthly&term=999')
+    expect(state.mode).toBe('save')
+    expect(state.term).toBe(FINANCE_TERM_RANGE.max)
+  })
+})
+
 describe('hydrateStateFromUrl — a numeric param that names no figure (#337)', () => {
   // `Number('')` and `Number('   ')` are 0, not NaN, so a truncated or
   // hand-edited link used to clamp *up* to the slider's minimum: a 1-month
