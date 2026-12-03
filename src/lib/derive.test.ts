@@ -8,6 +8,19 @@ function makeState(overrides: Partial<CalculatorState>): CalculatorState {
   return { ...DEFAULT_STATE, ...overrides }
 }
 
+/** #349's repro state: a £500 holiday, £2,000 spare cash and £5,000/month typed as a fixed amount. */
+const fixedAmount = (overrides: Partial<CalculatorState> = {}) =>
+  makeState({
+    goalId: 'holiday',
+    mode: 'save',
+    saveFlavor: 'duration',
+    rateMode: 'amount',
+    itemPrice: '500',
+    takeHome: '2000',
+    monthlyAmount: '5000',
+    ...overrides,
+  })
+
 describe('deriveResult', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -170,19 +183,6 @@ describe('deriveResult', () => {
     // Plan step's own caption said "That's more than your £2,000 spare cash a
     // month."
 
-    /** The repro state: £500 holiday, £2,000 spare cash, £5,000/month typed. */
-    const fixedAmount = (overrides: Partial<CalculatorState> = {}) =>
-      makeState({
-        goalId: 'holiday',
-        mode: 'save',
-        saveFlavor: 'duration',
-        rateMode: 'amount',
-        itemPrice: '500',
-        takeHome: '2000',
-        monthlyAmount: '5000',
-        ...overrides,
-      })
-
     it('says No and names the shortfall when the amount is above spare cash', () => {
       const result = deriveResult(fixedAmount())!
       expect(result.fits).toBe(false)
@@ -234,6 +234,17 @@ describe('deriveResult', () => {
       expect(result.isAffordable).toBe(false)
       expect(result.verdictText).toBe("No — that's a stretch.")
       expect(result.verdictSub).toContain('more than your spare cash')
+    })
+
+    it('names the shortfall ahead of the five-year cap when both apply', () => {
+      // £100 spare cash and £200/month typed towards £20,000: 100 months, so
+      // over the cap as well as over spare cash. The shortfall is the more
+      // specific reason, so it is the one the verdict gives.
+      const result = deriveResult(fixedAmount({ itemPrice: '20000', housing: '1900', monthlyAmount: '200' }))!
+      expect(result.months).toBe(100)
+      expect(result.fits).toBe(false)
+      expect(result.verdictSub).toBe('£200/month is £100 more than your spare cash.')
+      expect(result.verdictSub).not.toMatch(/over 5 years/)
     })
 
     it.each([
