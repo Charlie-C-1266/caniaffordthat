@@ -7,14 +7,17 @@
 // through the ESLint toolchain as 11 moderate `npm audit` findings
 // (GHSA-g3hv-75wg-m249). It is a blunt instrument: npm applies it to every
 // copy in the tree, silently, with no warning if the range stops matching
-// anything or the reason for it has passed. So it can rot in three ways, and
+// anything or the reason for it has passed. So it can rot in four ways, and
 // this file catches each one:
 //
 //   - the range stops being valid semver, and npm resolves something nobody
 //     intended;
 //   - nobody records why it is there, so no one dares remove it;
 //   - the upstream packages move on, the override does nothing, and it stays
-//     anyway — or worse, it holds a package *back*.
+//     anyway — or worse, it holds a package *back*;
+//   - a new advisory lands above the pinned floor, and the range still lets
+//     the vulnerable version in (#380: `^11.0.3` while 11.0.4–11.0.7 were
+//     flagged).
 //
 // The last of those is why the installed-version check below reads
 // node_modules rather than trusting the lockfile.
@@ -63,6 +66,39 @@ function overrideEntries(packageJson: string): [string, unknown][] {
   return Object.entries(asRecord(asRecord(JSON.parse(packageJson)).overrides))
 }
 
+/**
+ * The lowest version each override must allow, and the advisories that set it.
+ * Every override needs an entry: raising a floor means adding the advisory
+ * here and to its README row, which the checks below hold together.
+ */
+const SAFE_FLOORS: Readonly<Record<string, { version: string; advisories: readonly string[] }>> = {
+  minimatch: {
+    version: '11.0.8',
+    advisories: ['GHSA-g3hv-75wg-m249', 'GHSA-cf2h-pxjq-68xw', 'GHSA-c859-jr93-m5j4', 'GHSA-hqmv-qgp3-jx75'],
+  },
+}
+
+/**
+ * The lowest version a single-comparator range allows: an exact version, or
+ * one led by `^`, `~`, `>=` or `=`. Anything else (an upper bound only, an
+ * x-range, `||`, a hyphen range) has no one floor to read, so it is `null`
+ * and the floor check reports it rather than guessing.
+ */
+function rangeFloor(range: string): string | null {
+  const match = /^(?:[\^~]|>=|=)?\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(range.trim())
+  return match ? match[1] : null
+}
+
+/** Why an override's range doesn't hold its documented safe floor, or `null` when it does. */
+function floorProblem(name: string, range: string, floors: typeof SAFE_FLOORS): string | null {
+  const safe = floors[name]
+  if (!safe) return `${name} has no documented safe floor in SAFE_FLOORS`
+  const lowest = rangeFloor(range)
+  if (lowest === null) return `${name}'s range "${range}" has no single lower bound to check`
+  if (compareVersions(lowest, safe.version) < 0) return `${name}'s range "${range}" allows ${lowest}, below its safe floor ${safe.version}`
+  return null
+}
+
 const packageJson = readRepoFile('package.json')
 const overrides = overrideEntries(packageJson)
 
@@ -89,17 +125,22 @@ describe('the overrides block in package.json', () => {
     // lint and build steps really load. A range that matches nothing would
     // leave the old copy here and the audit red.
     const installed = String(asRecord(JSON.parse(readRepoFile(`node_modules/${name}/package.json`))).version)
-    const floor = String(range).replace(/^[\^~]/, '')
+    const floor = rangeFloor(String(range))
     expect(isSemverRange(installed)).toBe(true)
-    expect(compareVersions(installed, floor)).toBeGreaterThanOrEqual(0)
+    expect(floor).not.toBeNull()
+    expect(compareVersions(installed, String(floor))).toBeGreaterThanOrEqual(0)
   })
 
-  it('holds minimatch at 11 or above, the floor that clears GHSA-g3hv-75wg-m249', () => {
-    // Named rather than generic: this is the advisory the block exists for,
-    // and the test should fail loudly if the pin is loosened below its fix.
-    const range = overrides.find(([name]) => name === 'minimatch')?.[1]
-    expect(range).toBeDefined()
-    expect(compareVersions(String(range).replace(/^[\^~]/, ''), '11.0.1')).toBeGreaterThanOrEqual(0)
+  it.each(overrides)('keeps %s at or above the version that clears its advisories', (name, range) => {
+    // Fails loudly if the pin is loosened, or a new advisory raises the floor
+    // in SAFE_FLOORS without the range following it.
+    expect(floorProblem(name, String(range), SAFE_FLOORS)).toBeNull()
+  })
+
+  it.each(overrides)('gives %s a README row matching package.json and citing every advisory behind its floor', (name, range) => {
+    const readme = readRepoFile('README.md')
+    expect(readme).toContain(`| \`${name}\` \`${String(range)}\` |`)
+    for (const advisory of SAFE_FLOORS[name]?.advisories ?? []) expect(readme).toContain(advisory)
   })
 })
 
@@ -149,6 +190,52 @@ describe('the semver range check rejects what npm could not resolve', () => {
     ['a version with a stray comma', '11.0.3,'],
   ])('rejects %s', (_case, range) => {
     expect(isSemverRange(range)).toBe(false)
+  })
+})
+
+describe('the safe-floor check', () => {
+  it.each([
+    ['an exact version', '11.0.8', '11.0.8'],
+    ['a caret range', '^11.0.8', '11.0.8'],
+    ['a tilde range', '~11.0.8', '11.0.8'],
+    ['a comparator', '>=11.0.8', '11.0.8'],
+    ['an equals comparator', '=11.0.8', '11.0.8'],
+    ['a prerelease', '^11.0.8-rc.1', '11.0.8-rc.1'],
+  ])('reads the floor of %s', (_case, range, floor) => {
+    expect(rangeFloor(range)).toBe(floor)
+  })
+
+  it.each([
+    ['an upper bound only', '<12.0.0'],
+    ['an or of two sets', '^11.0.8 || ^12.0.0'],
+    ['an x-range', '11.x'],
+    ['any version', '*'],
+    ['a hyphen range', '11.0.8 - 11.9.9'],
+  ])('finds no single floor in %s', (_case, range) => {
+    expect(rangeFloor(range)).toBeNull()
+  })
+
+  const floors = { minimatch: { version: '11.0.8', advisories: [] } }
+
+  it.each([
+    ['an exact version at the floor', '11.0.8'],
+    ['a caret range at the floor', '^11.0.8'],
+    ['a comparator above the floor', '>=11.0.10'],
+    ['a newer major', '^12.0.0'],
+  ])('accepts %s', (_case, range) => {
+    expect(floorProblem('minimatch', range, floors)).toBeNull()
+  })
+
+  it('rejects a range below the floor, as the old ^11.0.3 pin now is', () => {
+    expect(floorProblem('minimatch', '^11.0.3', floors)).toBe('minimatch\'s range "^11.0.3" allows 11.0.3, below its safe floor 11.0.8')
+  })
+
+  it('rejects an override with no documented floor', () => {
+    expect(floorProblem('cross-spawn', '^7.1.0', floors)).toBe('cross-spawn has no documented safe floor in SAFE_FLOORS')
+  })
+
+  it('rejects a range it cannot read a floor from', () => {
+    expect(floorProblem('minimatch', '<12.0.0', floors)).toBe('minimatch\'s range "<12.0.0" has no single lower bound to check')
   })
 })
 
