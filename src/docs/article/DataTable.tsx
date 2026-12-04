@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { useOverflowX } from '../../hooks/useOverflowX'
-import { scrollerRegionProps } from './scrollerRegion'
+import { useOverflow } from '../../hooks/useOverflow'
+import { scrollerRegionProps } from '../../lib/scrollerRegion'
 
 const cellStyle: CSSProperties = {
   padding: '10px 14px',
@@ -51,7 +51,7 @@ const rowHeaderStyle: CSSProperties = {
  * came through without the simplification they belong to.
  */
 export function DataTable({ head, rows, label }: DataTableProps) {
-  const [scrollerRef, overflowing] = useOverflowX<HTMLDivElement>()
+  const [scrollerRef, overflowing] = useOverflow<HTMLDivElement>()
 
   return (
     <div

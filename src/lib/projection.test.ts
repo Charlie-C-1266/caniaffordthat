@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { CHART_MONTHS_CAP, financeProjection, savingProjection } from './projection'
+import { addMonthsShort } from './calculations'
 
 describe('projection', () => {
   beforeEach(() => {
@@ -39,6 +40,13 @@ describe('projection', () => {
       expect(p.points[0].dateLabel).toBe('July 2026')
       expect(p.points[1].dateLabel).toBe('August 2026')
       expect(p.points[2].dateLabel).toBe('September 2026')
+    })
+
+    it('gives each point the abbreviated date the projection table shows (#397)', () => {
+      const p = savingProjection(1000, 500, 0, 2)
+      expect(p.points.map((point) => point.shortDateLabel)).toEqual(['Jul 2026', 'Aug 2026', addMonthsShort(2)])
+      // A finance projection's points carry it too.
+      expect(financeProjection(1000, 500, 0, 2).points[1].shortDateLabel).toBe('Aug 2026')
     })
 
     // The `|| 1` floor is unreachable from derive.ts/vehicle.ts (both already

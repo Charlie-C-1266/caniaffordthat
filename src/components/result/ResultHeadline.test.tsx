@@ -10,10 +10,20 @@ import { ResultHeadline } from './ResultHeadline'
 // and a "No") would still pass the cards' own tests. These assert on the rendered text, the element roles and the
 // colour actually applied, not on the component's internals.
 
-/** The eyebrow, headline and sub-line in the order the fragment renders them. */
+/** The eyebrow, headline and sub-line in the order the component renders them, inside its one wrapper. */
 function parts(container: HTMLElement) {
-  const [eyebrow, headline, subheadline] = Array.from(container.children)
-  return { eyebrow, headline, subheadline }
+  const wrapper = container.firstElementChild
+  if (!(wrapper instanceof HTMLElement)) throw new Error('expected ResultHeadline to render an element')
+  const [eyebrow, headline, subheadline] = Array.from(wrapper.children) as HTMLElement[]
+  return { wrapper, eyebrow, headline, subheadline }
+}
+
+/** The headline's inline font size, for a given headline. */
+function fontSizeFor(headline: string): string {
+  const { container } = render(<ResultHeadline eyebrow="YES" eyebrowColor="var(--accent-savings)" headline={headline} subheadline="sub" />)
+  const size = parts(container).headline.style.fontSize
+  cleanup()
+  return size
 }
 
 describe('ResultHeadline', () => {
@@ -50,9 +60,9 @@ describe('ResultHeadline', () => {
     // The accent on a "Yes", the neutral tone on a "No" — the colour is the
     // caller's, so it must reach the element unchanged rather than being
     // decided here.
-    expect((parts(yes).eyebrow as HTMLElement).style.color).toBe('var(--accent-savings)')
-    expect((parts(no).eyebrow as HTMLElement).style.color).toBe('var(--text-tertiary)')
-    expect((parts(yes).eyebrow as HTMLElement).style.color).not.toBe((parts(no).eyebrow as HTMLElement).style.color)
+    expect(parts(yes).eyebrow.style.color).toBe('var(--accent-savings)')
+    expect(parts(no).eyebrow.style.color).toBe('var(--text-tertiary)')
+    expect(parts(yes).eyebrow.style.color).not.toBe(parts(no).eyebrow.style.color)
   })
 
   it('renders exactly one heading, and never an h1', () => {
@@ -80,5 +90,39 @@ describe('ResultHeadline', () => {
     expect(eyebrow.textContent).toBe('')
     expect(subheadline.textContent).toBe('')
     expect(container.textContent).toBe('£240 a month')
+  })
+
+  // #361: at 320px a fixed 42px headline ran past the card — "£20,833/mo" by
+  // 30px — and a price can now reach £1,000,000,000. The size is capped by
+  // the longest run of the headline that can't break, measured against the
+  // wrapper's width (`cqi`). The e2e spec measures the result in a browser;
+  // these pin the sum that produces it.
+  describe('its size (#361)', () => {
+    it('makes the wrapper the size container the headline measures itself against', () => {
+      const { container } = render(<ResultHeadline eyebrow="YES" eyebrowColor="x" headline="£240/mo" subheadline="sub" />)
+
+      expect(parts(container).wrapper.style.containerType).toBe('inline-size')
+    })
+
+    it('never goes above the design size, which the token holds', () => {
+      expect(fontSizeFor('£240/mo')).toMatch(/^min\(var\(--fs-result-headline\), /)
+    })
+
+    it.each([
+      // 10 characters at 0.6em each: 6em.
+      ['an everyday monthly figure', '£20,833/mo', 'calc(100cqi / 6)'],
+      // The largest a price can be, MONEY_MAX: 17 characters, 10.2em.
+      ['the largest figure a price allows', '£1,000,000,000/mo', 'calc(100cqi / 10.2)'],
+      // Breaks only after the dash, so the longer half decides: "September 2027", 14 characters.
+      ['a how-long headline', '10\u00a0months\u00a0— September\u00a02027', 'calc(100cqi / 8.4)'],
+      // Prose breaks at every space; its longest words, "already" and "covered", are 7 characters: 4.2em.
+      ['a headline in words', "You're already covered", 'calc(100cqi / 4.2)'],
+    ])('fits %s to the width by its longest unbreakable run', (_name, headline, fit) => {
+      expect(fontSizeFor(headline)).toBe(`min(var(--fs-result-headline), ${fit})`)
+    })
+
+    it('treats an empty headline as one character rather than dividing by zero', () => {
+      expect(fontSizeFor('')).toBe('min(var(--fs-result-headline), calc(100cqi / 0.6))')
+    })
   })
 })

@@ -100,11 +100,26 @@ function startOfCurrentMonth(): Date {
   return d
 }
 
-/** "Month Year" label for `n` months from now, e.g. "September 2027". */
-export function addMonths(n: number): string {
+/** The month `n` months from now, written out in UK English with the month as long or short as asked. */
+function monthLabel(n: number, month: 'long' | 'short'): string {
   const d = startOfCurrentMonth()
   d.setMonth(d.getMonth() + n)
-  return d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+  return d.toLocaleDateString('en-GB', { month, year: 'numeric' })
+}
+
+/** "Month Year" label for `n` months from now, e.g. "September 2027". */
+export function addMonths(n: number): string {
+  return monthLabel(n, 'long')
+}
+
+/**
+ * The same month with its name abbreviated, as UK English abbreviates it:
+ * "Dec 2026", "Sept 2027". For the result's projection table, whose date
+ * column has to fit a 320px phone (#397) — "December 2026" was what pushed
+ * its last column out of view.
+ */
+export function addMonthsShort(n: number): string {
+  return monthLabel(n, 'short')
 }
 
 /**

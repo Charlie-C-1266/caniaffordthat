@@ -113,6 +113,16 @@ for (const theme of ['dark', 'light'] as const) {
       await expectVisibleRing(page, page.locator('header a[href="/"]').first())
       await expectVisibleRing(page, page.locator('.doc-scroller[tabindex="0"]').first())
     })
+
+    test("the result's projection table scroller shows a ring that contrasts its card (#397)", async ({ page }) => {
+      // At 320px the table scrolls, which puts its scroller in the tab order.
+      await page.setViewportSize({ width: 320, height: 900 })
+      await page.goto('/?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=3000&takeHome=2200&goalMonths=12')
+      await page.getByLabel('Step progress').getByRole('button', { name: 'Result', exact: true }).click()
+      await page.getByText('Copy result link').waitFor()
+      await page.getByRole('button', { name: 'Table', exact: true }).click()
+      await expectVisibleRing(page, page.getByRole('region', { name: 'Month-by-month projection' }))
+    })
   })
 }
 

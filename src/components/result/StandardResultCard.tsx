@@ -36,17 +36,17 @@ export function StandardResultCard({ result, scrollToIndex }: StandardResultCard
         />
       )}
 
-      <BreakdownBox>
-        <BreakdownRow label="GOAL" value={result.goalRowValue} wrapValue />
+      <BreakdownBox label="Plan breakdown">
+        <BreakdownRow label="GOAL" value={result.goalRowValue} kind="text" />
         {/* Only shown when there is some, so a reader who saves nothing isn't
               asked to parse a £0 row before the figure that matters. */}
-        {result.regularSaving > 0 && <BreakdownRow label="REGULAR SAVING" value={fmt(result.regularSaving)} />}
-        <BreakdownRow label="SPARE CASH" value={fmt(result.spareCash)} />
-        <BreakdownRow label={result.contributionRowLabel} value={fmt(result.contribution)} />
-        {result.totalCost !== undefined && <BreakdownRow label="TOTAL INTEREST" value={fmt(result.interestPaid ?? 0)} />}
-        {result.totalCost !== undefined && <BreakdownRow label="TOTAL COST" value={fmt(result.totalCost)} />}
-        <BreakdownRow label={result.savedRowLabel} value={fmt(num(state.savings))} />
-        <TotalRow label={result.targetRowLabel} value={fmt(result.target)} />
+        {result.regularSaving > 0 && <BreakdownRow label="REGULAR SAVING" value={fmt(result.regularSaving)} kind="figure" />}
+        <BreakdownRow label="SPARE CASH" value={fmt(result.spareCash)} kind="figure" />
+        <BreakdownRow label={result.contributionRowLabel} value={fmt(result.contribution)} kind="figure" />
+        {result.totalCost !== undefined && <BreakdownRow label="TOTAL INTEREST" value={fmt(result.interestPaid ?? 0)} kind="figure" />}
+        {result.totalCost !== undefined && <BreakdownRow label="TOTAL COST" value={fmt(result.totalCost)} kind="figure" />}
+        <BreakdownRow label={result.savedRowLabel} value={fmt(num(state.savings))} kind="figure" />
+        <TotalRow label={result.targetRowLabel} value={fmt(result.target)} kind="figure" />
       </BreakdownBox>
 
       {result.requiredTakeHomeMonthly !== null && (

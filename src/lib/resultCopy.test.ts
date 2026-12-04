@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { commitmentFitSub, pauseOtherSavingHint, pauseSavingHint } from './resultCopy'
+import { commitmentFitSub, durationHeadline, pauseOtherSavingHint, pauseSavingHint } from './resultCopy'
+import { addMonths } from './calculations'
 import {
   SPARE_CASH_HEADROOM_COMFORTABLE_RATIO,
   SPARE_CASH_HEADROOM_TIGHT_RATIO,
@@ -223,5 +224,27 @@ describe('a positive shortfall never reads as £0 (#335)', () => {
     // pauseOtherSavingHint is the fund's own wording of the same sentence, so
     // it has to round the same way.
     expect(pauseOtherSavingHint(0.3, saving)).toBe(` It would fit if you paused the ${expected}/month you put into other savings.`)
+  })
+})
+
+// #361: the how-long headline used to break wherever it ran out of room, so at
+// 320px "3 months — February 2027" took four lines with the "—" alone on one.
+describe('durationHeadline', () => {
+  it('reads as it always did, with no-break spaces in place of the ordinary ones', () => {
+    expect(durationHeadline(10).replaceAll('\u00a0', ' ')).toBe(`10 months — ${addMonths(10)}`)
+    expect(durationHeadline(1).replaceAll('\u00a0', ' ')).toBe(`1 month — ${addMonths(1)}`)
+  })
+
+  it('puts a no-break space before the dash, so the dash can never start a line or sit alone on one', () => {
+    expect(durationHeadline(10)).toContain('\u00a0—')
+    expect(durationHeadline(10)).not.toContain(' —')
+  })
+
+  it('can break only after the dash: "N months —" on one line, the month and year on the next', () => {
+    const [before, after, ...rest] = durationHeadline(10).split(' ')
+
+    expect(rest).toEqual([])
+    expect(before).toBe('10\u00a0months\u00a0—')
+    expect(after).toBe(addMonths(10).replace(' ', '\u00a0'))
   })
 })
