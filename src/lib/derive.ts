@@ -178,6 +178,7 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     isGoal,
     coverMonths: state.coverMonths,
     growth: state.growth,
+    rateMode: state.rateMode,
   })
 
   return {
