@@ -349,7 +349,7 @@ PCP payment     = (P − B × (1 + i)⁻ⁿ) × i ÷ (1 − (1 + i)⁻ⁿ)   whe
           ],
           [
             'No car-specific affordability threshold',
-            `See "The verdict" section above — we couldn't find UK guidance for what share of income is reasonable to spend on a car, so the calculator falls back to the same generic spare-cash bands as every other purchase.`,
+            `See "The verdict" section above — we couldn't find UK guidance for what share of income is reasonable to spend on a car, so the calculator falls back to the same share-of-take-home bands, with the same spare-cash headroom floor, as every other purchase.`,
           ],
         ]}
       />

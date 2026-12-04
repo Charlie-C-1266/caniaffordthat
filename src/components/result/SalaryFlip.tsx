@@ -1,4 +1,5 @@
 import { fmt } from '../../lib/calculations'
+import { fmtAtLeastOnePound } from '../../lib/resultCopy'
 import { MIN_KEPT_TO_QUOTE, salaryFlip, type CurrentPay } from '../../lib/reverse'
 import type { TakeHomePlateau } from '../../lib/salary'
 import { NO_DEDUCTIONS, type PayProfile } from '../../lib/deductions'
@@ -7,6 +8,7 @@ import { CURRENT_TAX_YEAR, type TaxYear } from '../../lib/taxYears'
 import { BreakdownBox } from '../BreakdownBox'
 import { BreakdownRow } from '../BreakdownRow'
 import { TotalRow } from '../TotalRow'
+import { TextLink } from '../TextLink'
 
 // The reverse "what would I need to earn?" panel. The forward tool answers "at
 // your income, can you afford it?"; this flips it to "for this, what salary
@@ -55,47 +57,91 @@ interface FlipWording {
   lowerSalaryNote: string | null
 }
 
+/** The total row's value when the user's pay covers the plan with nothing worth quoting to spare. */
+const JUST = 'only just'
+
+/** The take-home row and sentence for a flip with no single current salary to compare. */
+function takeHomeOnlyWording(flip: ReturnType<typeof salaryFlip>, requiredGross: string): FlipWording {
+  if (flip.alreadyEnough) {
+    // What's left over is rounded like every other figure; a margin under 50p
+    // rounds away and is treated as none, rather than quoted as "£0 to spare".
+    const spare = Math.round(-flip.takeHomeMonthlyGap)
+    return {
+      subheadline: `You already take home ${spare > 0 ? '' : 'just '}enough — this needs about ${requiredGross} a year.`,
+      currentRow: null,
+      totalLabel: 'YOU CAN COVER IT',
+      totalValue: spare > 0 ? `${fmt(spare)}/mo to spare` : JUST,
+      lowerSalaryNote: null,
+    }
+  }
+  const shortfall = fmtAtLeastOnePound(flip.takeHomeMonthlyGap)
+  return {
+    subheadline: `This needs about ${requiredGross} a year — about ${shortfall}/month more take-home than you have now.`,
+    currentRow: null,
+    totalLabel: 'MORE TAKE-HOME NEEDED',
+    totalValue: `${shortfall}/mo`,
+    lowerSalaryNote: null,
+  }
+}
+
 /**
  * The panel's wording for a flip. Three cases: a salary the user typed (shown
  * exactly), a salary estimated from their take-home (rounded, and marked as an
  * estimate), and a take-home no single salary explains (no salary shown, and
  * the gap given in take-home instead).
+ *
+ * The pay rise (or the margin to spare) is worked out from the salaries as
+ * they are displayed, never rounded on its own, so the rows always subtract
+ * (#358): the salary the user would land on, rounded to £100, minus their own
+ * salary as shown — rounded to £100 when it's an estimate, to the pound when
+ * they typed it. Rounding the raw gap separately once showed £28,800 against
+ * £28,400 as "£300". The salary landed on is the salary needed, except where
+ * take-home dips and the lower-salary note quotes the next one up instead.
+ *
+ * A gap that the rounding swallows is never quoted as £0 (#358, after #335):
+ * a pay rise that rounds to nothing reads "under £100", and a margin to spare
+ * that rounds to nothing reads "only just". The monthly take-home shortfall,
+ * which the verdict has already found is above zero, reads at least £1.
  */
 function wordingFor(flip: ReturnType<typeof salaryFlip>, current: CurrentPay): FlipWording {
   const requiredGross = fmt(roundSalary(flip.requiredGross))
-  const takeHomeGap = fmt(Math.round(Math.abs(flip.takeHomeMonthlyGap)))
-
-  if (flip.currentGross === null || flip.grossGap === null) {
-    return {
-      subheadline: flip.alreadyEnough
-        ? `You already take home enough — this needs about ${requiredGross} a year.`
-        : `This needs about ${requiredGross} a year — about ${takeHomeGap}/month more take-home than you have now.`,
-      currentRow: null,
-      totalLabel: flip.alreadyEnough ? 'YOU CAN COVER IT' : 'MORE TAKE-HOME NEEDED',
-      totalValue: flip.alreadyEnough ? `${takeHomeGap}/mo to spare` : `${takeHomeGap}/mo`,
-      lowerSalaryNote: null,
-    }
-  }
+  if (flip.currentGross === null || flip.grossGap === null) return takeHomeOnlyWording(flip, requiredGross)
 
   const typed = current.kind === 'salary'
-  const currentGross = fmt(typed ? Math.round(flip.currentGross) : roundSalary(flip.currentGross))
-  const gap = fmt(roundSalary(Math.abs(flip.grossGap)))
+  const shownCurrent = typed ? Math.round(flip.currentGross) : roundSalary(flip.currentGross)
+  const shownLanding = roundSalary(flip.currentGross + flip.grossGap)
+  const currentGross = fmt(shownCurrent)
   const yourSalary = typed ? `your ${currentGross} salary` : `your estimated ${currentGross}`
   // Only possible where take-home dips: the lowest salary that takes home
   // enough sits below the user's, yet their own take-home falls short.
   const reachedBelow = !flip.alreadyEnough && flip.requiredGross < flip.currentGross
+  const lowerSalaryNote = reachedBelow
+    ? `On your payslip, a salary of about ${requiredGross} also takes home enough, but from ${yourSalary} the next salary that does is about ${fmt(shownLanding)}.`
+    : null
+  const currentRow = { label: typed ? 'YOUR SALARY' : 'YOUR SALARY (EST.)', value: `${currentGross}/yr` }
+
+  if (flip.alreadyEnough) {
+    const spare = shownCurrent - shownLanding
+    return {
+      subheadline: `You already earn ${spare > 0 ? '' : 'just '}enough — this needs about ${requiredGross} a year, and you're on ${typed ? '' : 'roughly '}${currentGross}.`,
+      currentRow,
+      totalLabel: 'YOU CAN COVER IT',
+      totalValue: spare > 0 ? `${fmt(spare)} to spare` : JUST,
+      lowerSalaryNote,
+    }
+  }
+
+  const rise = shownLanding - shownCurrent
+  const takeHomeGap = fmtAtLeastOnePound(flip.takeHomeMonthlyGap)
   return {
-    subheadline: flip.alreadyEnough
-      ? `You already earn enough — this needs about ${requiredGross} a year, and you're on ${typed ? '' : 'roughly '}${currentGross}.`
-      : `That's roughly a ${gap} pay rise on ${yourSalary} — about ${takeHomeGap}/month more take-home.`,
-    currentRow: { label: typed ? 'YOUR SALARY' : 'YOUR SALARY (EST.)', value: `${currentGross}/yr` },
-    totalLabel: flip.alreadyEnough ? 'YOU CAN COVER IT' : 'PAY RISE NEEDED',
-    totalValue: flip.alreadyEnough ? `${gap} to spare` : `${gap}/yr`,
-    lowerSalaryNote: reachedBelow
-      ? `On your payslip, a salary of about ${requiredGross} also takes home enough, but from ${yourSalary} the next salary that does is about ${fmt(
-          roundSalary(flip.currentGross + flip.grossGap),
-        )}.`
-      : null,
+    subheadline:
+      rise > 0
+        ? `That's roughly a ${fmt(rise)} pay rise on ${yourSalary} — about ${takeHomeGap}/month more take-home.`
+        : `That's within £100 of ${yourSalary} — a very small pay rise would cover it, about ${takeHomeGap}/month more take-home.`,
+    currentRow,
+    totalLabel: 'PAY RISE NEEDED',
+    totalValue: rise > 0 ? `${fmt(rise)}/yr` : 'under £100/yr',
+    lowerSalaryNote,
   }
 }
 
@@ -190,14 +236,12 @@ export function SalaryFlip({
         <span style={{ color: 'var(--text-tertiary-dim)' }}>
           Estimate for England, Wales &amp; NI, {year.label} — single PAYE salary, {describePayProfile(profile)}.
         </span>
-        <a
-          href="/methodology/salary/"
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: 'var(--text-secondary)', textDecoration: 'underline', fontWeight: 600 }}
-        >
-          See how this is worked out →
-        </a>
+        {/* Bold like the rest of this block, whose weight it inherits. */}
+        <span>
+          <TextLink href="/methodology/salary/" newTab>
+            See how this is worked out →
+          </TextLink>
+        </span>
       </div>
     </div>
   )

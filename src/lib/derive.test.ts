@@ -25,6 +25,21 @@ const fixedAmount = (overrides: Partial<CalculatorState> = {}) =>
 const emergency = (overrides: Partial<CalculatorState>) =>
   makeState({ goalId: 'emergency', takeHome: '2500', housing: '1000', coverMonths: 3, term: 12, rate: 25, growth: 0, ...overrides })
 
+/** #392's repro state: £6,000 at £1,500/month on £1,000 take-home, judged "No" because the amount is £500 more than spare cash. */
+const fixedAmountNo = (overrides: Partial<CalculatorState> = {}) =>
+  makeState({
+    goalId: 'luxury',
+    mode: 'save',
+    saveFlavor: 'duration',
+    itemPrice: '6000',
+    takeHomeMode: 'takehome',
+    takeHome: '1000',
+    rateMode: 'amount',
+    monthlyAmount: '1500',
+    growth: 0,
+    ...overrides,
+  })
+
 /** #356's repro state: a £2,500 sofa on £900 take-home against £1,200 housing. */
 const overBudget = (overrides: Partial<CalculatorState> = {}) =>
   makeState({
@@ -824,18 +839,74 @@ describe('deriveResult', () => {
       expect(result?.requiredTakeHomeMonthly).toBeCloseTo(200, 6)
     })
 
-    it('is null for a fixed-amount save, which does not depend on income', () => {
-      const result = deriveResult(
-        makeState({
-          mode: 'save',
-          saveFlavor: 'duration',
-          rateMode: 'amount',
-          monthlyAmount: '250',
-          itemPrice: '2000',
-          takeHome: '2000',
-        }),
-      )
-      expect(result?.requiredTakeHomeMonthly).toBeNull()
+    describe('for a fixed-amount save (#392)', () => {
+      it('is outgoings plus the amount, so a plan judged "No" gets a flip', () => {
+        const result = deriveResult(fixedAmountNo())!
+        expect(result.isAffordable).toBe(false)
+        expect(result.requiredTakeHomeMonthly).toBe(1500)
+      })
+
+      it('matches the same plan entered as "save by a date"', () => {
+        const byDate = deriveResult(fixedAmountNo({ saveFlavor: 'goal', goalMonths: 4 }))!
+        expect(byDate.contribution).toBeCloseTo(1500, 6)
+        expect(deriveResult(fixedAmountNo())!.requiredTakeHomeMonthly).toBeCloseTo(byDate.requiredTakeHomeMonthly!, 6)
+      })
+
+      it('sits within take-home when the amount fits spare cash', () => {
+        const result = deriveResult(fixedAmountNo({ monthlyAmount: '250', itemPrice: '2000' }))!
+        expect(result.isAffordable).toBe(true)
+        expect(result.requiredTakeHomeMonthly).toBe(250)
+        expect(result.requiredTakeHomeMonthly!).toBeLessThanOrEqual(1000)
+      })
+
+      it('adds back regular saving and outgoings, as spare cash takes them off', () => {
+        const result = deriveResult(fixedAmountNo({ housing: '400', utilities: '100', savingsMonthly: '200' }))!
+        // Spare cash £300; the plan needs £1,500 on top of £700 committed.
+        expect(result.spareCash).toBe(300)
+        expect(result.requiredTakeHomeMonthly).toBe(2200)
+      })
+
+      it('lands exactly on take-home when the amount equals spare cash', () => {
+        const result = deriveResult(fixedAmountNo({ monthlyAmount: '1000' }))!
+        expect(result.fits).toBe(true)
+        expect(result.isAffordable).toBe(true)
+        expect(result.requiredTakeHomeMonthly).toBe(1000)
+      })
+
+      it('sits a penny over take-home when the amount is 1p above spare cash', () => {
+        const result = deriveResult(fixedAmountNo({ monthlyAmount: '1000.01' }))!
+        expect(result.isAffordable).toBe(false)
+        expect(result.requiredTakeHomeMonthly).toBeCloseTo(1000.01, 6)
+      })
+
+      it.each([
+        ['£0', '0'],
+        ['blank', ''],
+      ])('is null for an amount of %s, which never reaches the target', (_label, monthlyAmount) => {
+        expect(deriveResult(fixedAmountNo({ monthlyAmount }))?.requiredTakeHomeMonthly).toBeNull()
+      })
+
+      it('is null when the plan runs past the 60-month cap, which no income shortens', () => {
+        // £6,000 at £100/month is exactly 60 months; at £99/month it is 61.
+        expect(deriveResult(fixedAmountNo({ monthlyAmount: '100' }))?.requiredTakeHomeMonthly).toBe(100)
+        const tooLong = deriveResult(fixedAmountNo({ monthlyAmount: '99' }))!
+        expect(tooLong.months).toBe(61)
+        expect(tooLong.isAffordable).toBe(false)
+        expect(tooLong.requiredTakeHomeMonthly).toBeNull()
+      })
+
+      it('is the same in salary mode, which the flip reverses to a gross salary', () => {
+        const result = deriveResult(fixedAmountNo({ takeHomeMode: 'salary', grossSalary: '15000', takeHome: '1000' }))!
+        expect(result.requiredTakeHomeMonthly).toBe(1500)
+      })
+
+      it("is null for the emergency fund's fixed amount, whose verdict reads only the timeline", () => {
+        const result = deriveResult(emergency({ saveFlavor: 'duration', rateMode: 'amount', monthlyAmount: '5000' }))!
+        // £5,000/month against £1,500 spare cash, yet still "Yes": no flip to show.
+        expect(result.fits).toBe(false)
+        expect(result.isAffordable).toBe(true)
+        expect(result.requiredTakeHomeMonthly).toBeNull()
+      })
     })
   })
 })

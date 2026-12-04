@@ -40,7 +40,7 @@ export interface DerivedResult {
   projection: Projection | null
   /** How the monthly commitment sits within the budget — the data behind the budget donut. */
   budget: BudgetBreakdown
-  /** Monthly take-home the plan needs to be affordable, for the reverse "what salary?" panel; `null` when income doesn't affect the plan (a fixed-amount save) or there's no target. */
+  /** Monthly take-home the plan needs to be affordable, for the reverse "what salary?" panel; `null` when income doesn't affect the verdict (a fixed-amount save that runs past the 60-month cap, or the emergency fund's fixed amount) or there's no target. */
   requiredTakeHomeMonthly: number | null
 }
 
@@ -140,14 +140,22 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   //  - share-of-spare-cash saving: the plan is affordable within the 60-month
   //    cap, so required take-home = essentials + the spare cash whose `rate`%
   //    reaches the target in 60 months.
-  //  - fixed-amount saving is income-independent (you save the same £ whatever
-  //    you earn), so there's nothing to reverse — left null.
+  //  - fixed-amount saving: the amount must fit spare cash (#349), so required
+  //    take-home = essentials + the amount, as for a goal-date save (#392).
+  //    Only while the plan finishes within the 60-month cap, though: a plan
+  //    that takes longer (a £0 or blank amount, which never finishes, included)
+  //    is a "No" at any income, because a higher income doesn't shorten it,
+  //    so there's nothing to reverse and it's left null.
+  //    The emergency fund's fixed amount is left null too, for the same
+  //    reason: its duration verdict reads only the timeline, never spare cash.
   let requiredTakeHomeMonthly: number | null = null
   if (target > 0) {
     if (isDuration) {
       if (state.rateMode === 'percent' && state.rate > 0) {
         const requiredContribution = contributionForGoal(target, AFFORDABILITY_MONTHS_CAP, state.growth)
         requiredTakeHomeMonthly = committedSpend + requiredContribution / (state.rate / 100)
+      } else if (state.rateMode === 'amount' && !isEmergency && months <= AFFORDABILITY_MONTHS_CAP) {
+        requiredTakeHomeMonthly = committedSpend + contribution
       }
     } else {
       requiredTakeHomeMonthly = committedSpend + contribution

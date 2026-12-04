@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { render, screen, cleanup, within } from '@testing-library/react'
 import type { HelpfulLink, Source } from '../lib/sources'
 import { installResizeObserver } from '../test/resizeObserver'
+import { newTabName } from '../test/newTabName'
 
 // SourcesPage reads SOURCE_LIST/HELPFUL_LINKS at render time, so the registry
 // is mocked behind getters that normally pass the real data straight through.
@@ -73,7 +74,7 @@ describe('SourcesPage', () => {
   it('renders one external link per SOURCE_LIST entry, pointing at that entry URL', () => {
     render(<SourcesPage />)
     for (const source of SOURCE_LIST) {
-      const link = screen.getByRole('link', { name: source.label })
+      const link = screen.getByRole('link', { name: newTabName(source.label) })
       expect(link.getAttribute('href')).toBe(source.url)
     }
   })
@@ -88,7 +89,7 @@ describe('SourcesPage', () => {
   it('renders one external link per HELPFUL_LINKS entry, with its blurb', () => {
     render(<SourcesPage />)
     for (const link of HELPFUL_LINKS) {
-      expect(screen.getByRole('link', { name: link.label }).getAttribute('href')).toBe(link.url)
+      expect(screen.getByRole('link', { name: newTabName(link.label) }).getAttribute('href')).toBe(link.url)
       expect(screen.getByText(link.blurb)).toBeDefined()
     }
   })
@@ -163,7 +164,7 @@ describe('SourcesPage', () => {
     // newly added source not yet annotated. The link must still render.
     overrides.sourceList = [{ label: 'Unannotated source', url: 'https://www.gov.uk/unannotated', usedFor: '' }]
     render(<SourcesPage />)
-    const link = screen.getByRole('link', { name: 'Unannotated source' })
+    const link = screen.getByRole('link', { name: newTabName('Unannotated source') })
     expect(link.getAttribute('href')).toBe('https://www.gov.uk/unannotated')
     expect(link.getAttribute('rel')).toContain('noopener')
   })
@@ -179,7 +180,7 @@ describe('SourcesPage', () => {
     // Scoped to <main>: the shared Footer carries its own feedback mailto to
     // the same address, so an unscoped query would match two links.
     const main = within(screen.getByRole('main'))
-    expect(main.getByRole('link', { name: 'hello@caniaffordthat.co.uk' })).toBeDefined()
+    expect(main.getByRole('link', { name: newTabName('hello@caniaffordthat.co.uk') })).toBeDefined()
   })
 
   it('renders the shared page header and the site footer', () => {
@@ -219,7 +220,7 @@ describe('SourcesPage', () => {
   it('exposes each source label as its row header, so a citation reads with its row', () => {
     render(<SourcesPage />)
     for (const source of SOURCE_LIST) {
-      expect(screen.getByRole('rowheader', { name: source.label }), `missing row header for "${source.label}"`).toBeDefined()
+      expect(screen.getByRole('rowheader', { name: newTabName(source.label) }), `missing row header for "${source.label}"`).toBeDefined()
     }
   })
 })
