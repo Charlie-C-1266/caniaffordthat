@@ -168,6 +168,11 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     essentialSpend,
     regularSaving,
     takeHome,
+    // The gap spareCashOf floors away, so the copy can name why there is
+    // nothing to save from rather than guessing at the timeline (#356).
+    // Rounded to the penny: the money fields hold pence, and outgoings that
+    // exactly match take-home can otherwise sum to a hair over it.
+    outgoingsShortfall: Math.max(0, Math.round((committedSpend - takeHome) * 100) / 100),
     isFeasible,
     fits,
     isGoal,

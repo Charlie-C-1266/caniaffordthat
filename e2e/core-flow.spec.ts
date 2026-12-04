@@ -170,6 +170,22 @@ test.describe('core flow', () => {
     await expect(page.getByText(/Saving £[\d,]+\/month/)).toHaveCount(0)
   })
 
+  test('an over-committed budget says so, instead of "increase how much you save" (#356)', async ({ page }) => {
+    // The repro link from #356: £900 take-home against £1,200 housing, so
+    // spare cash is £0 and the saving slider is a percentage of nothing.
+    await page.goto('/?goalId=big&mode=save&saveFlavor=duration&itemName=Sofa&itemPrice=2500&takeHome=900&housing=1200')
+    await goToResult(page)
+
+    await expect(page.getByText(/No — that's a stretch/)).toBeVisible()
+    await expect(
+      page.getByText(
+        "Your outgoings are £300/month more than your take-home pay, so there's nothing left to save from. Trimming them, or a higher take-home, is the first step.",
+      ),
+    ).toBeVisible()
+    // The advice that could not be acted on.
+    await expect(page.getByText(/Increase how much you save each month/)).toHaveCount(0)
+  })
+
   test('a fixed monthly saving above spare cash is a No, not a Yes (#349)', async ({ page }) => {
     // Driven through the Plan step's own Fixed amount field, which is where
     // the contradiction was visible: its caption said "That's more than your
