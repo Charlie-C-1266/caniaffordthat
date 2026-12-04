@@ -1,4 +1,4 @@
-import { addMonths } from './calculations'
+import { addMonths, addMonthsShort } from './calculations'
 
 // The month-by-month projection behind the result screen's chart and table.
 // Extracted here (rather than left inline in derive.ts / vehicle.ts) so the
@@ -16,6 +16,8 @@ export interface ProjectionPoint {
   value: number
   /** "Month Year" label for this point, e.g. "September 2027". */
   dateLabel: string
+  /** The same date abbreviated, e.g. "Sept 2027": what the projection table shows, so it fits a phone (#397). */
+  shortDateLabel: string
 }
 
 /** The full month-by-month projection the result screen renders two ways. */
@@ -32,6 +34,11 @@ export interface Projection {
   hasOverflow: boolean
   /** Label for the final charted month — the goal date, or "<cap date>+" when truncated. */
   endLabel: string
+}
+
+/** The point `month` months from now, with both of its date labels. */
+function pointAt(month: number, value: number): ProjectionPoint {
+  return { month, value, dateLabel: addMonths(month), shortDateLabel: addMonthsShort(month) }
 }
 
 /** Label for the last charted month: the real end date, or the capped date with a "+" when the plan runs longer than the chart shows. */
@@ -54,11 +61,11 @@ export function savingProjection(target: number, contribution: number, growthPct
   // in production — projection.test.ts calls in with 0 directly to pin it down.
   const cap = Math.min(months, CHART_MONTHS_CAP) || 1
   const i = growthPct / 100 / 12
-  const points: ProjectionPoint[] = [{ month: 0, value: 0, dateLabel: addMonths(0) }]
+  const points: ProjectionPoint[] = [pointAt(0, 0)]
   let bal = 0
   for (let k = 1; k <= cap; k++) {
     bal = bal * (1 + i) + contribution
-    points.push({ month: k, value: Math.min(bal, target), dateLabel: addMonths(k) })
+    points.push(pointAt(k, Math.min(bal, target)))
   }
   return { kind: 'save', points, target, months, hasOverflow: months > CHART_MONTHS_CAP, endLabel: horizonLabel(months) }
 }
@@ -74,11 +81,11 @@ export function financeProjection(principal: number, payment: number, growthPct:
   // vehicle.ts both pass a `months` already floored at 1, so this never fires.
   const cap = Math.min(months, CHART_MONTHS_CAP) || 1
   const i = growthPct / 100 / 12
-  const points: ProjectionPoint[] = [{ month: 0, value: 0, dateLabel: addMonths(0) }]
+  const points: ProjectionPoint[] = [pointAt(0, 0)]
   let bal = principal
   for (let k = 1; k <= cap; k++) {
     bal = bal * (1 + i) - payment
-    points.push({ month: k, value: principal - Math.max(0, bal), dateLabel: addMonths(k) })
+    points.push(pointAt(k, principal - Math.max(0, bal)))
   }
   return {
     kind: 'finance',

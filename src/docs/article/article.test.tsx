@@ -425,7 +425,9 @@ describe('the docs scroll containers', () => {
   it('stops watching the scroller once it unmounts', () => {
     restore = fitting()
     const { unmount } = render(<DataTable label="Income tax bands and rates" head={['Band', 'Rate']} rows={[['Basic rate', '20%']]} />)
-    expect(observedElementCount()).toBe(1)
+    // The scroller and the table inside it: content can change size while
+    // the box holding it doesn't.
+    expect(observedElementCount()).toBe(2)
 
     unmount()
     expect(observedElementCount()).toBe(0)

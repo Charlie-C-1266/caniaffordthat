@@ -8,6 +8,7 @@ import {
   contributionForGoal,
   paymentForFinance,
   addMonths,
+  addMonthsShort,
   monthYearFromMonths,
   monthsFromMonthYear,
   formatMonthYearDraft,
@@ -183,6 +184,22 @@ describe('date helpers (anchored to the real current date)', () => {
 
   it('addMonths(n) rolls forward across year boundaries', () => {
     expect(addMonths(6)).toBe('January 2027')
+  })
+
+  it('addMonthsShort abbreviates the month the UK way, rolling forward the same as addMonths', () => {
+    expect(addMonthsShort(0)).toBe('Jul 2026')
+    expect(addMonthsShort(5)).toBe('Dec 2026')
+    expect(addMonthsShort(6)).toBe('Jan 2027')
+  })
+
+  it('addMonthsShort names the same month as addMonths, every month of the year', () => {
+    // Whatever the abbreviation ("Sept" in UK English, not the US "Sep"), it
+    // is the start of the full name, and the year is the same.
+    for (let n = 0; n < 12; n++) {
+      const [month, year] = addMonthsShort(n).split(' ')
+      expect(addMonths(n).startsWith(month), `${addMonthsShort(n)} vs ${addMonths(n)}`).toBe(true)
+      expect(addMonths(n).endsWith(` ${year}`)).toBe(true)
+    }
   })
 
   it('monthYearFromMonths(0) resolves to the current MM-YYYY', () => {

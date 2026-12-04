@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { useOverflowX } from '../../hooks/useOverflowX'
-import { scrollerRegionProps } from './scrollerRegion'
+import { useOverflow } from '../../hooks/useOverflow'
+import { scrollerRegionProps } from '../../lib/scrollerRegion'
 
 interface FormulaProps {
   children: ReactNode
@@ -10,7 +10,7 @@ interface FormulaProps {
 
 /** A formula, set in the mono face on its own soft card. Scrolls horizontally rather than wrapping. */
 export function Formula({ children, label }: FormulaProps) {
-  const [scrollerRef, overflowing] = useOverflowX<HTMLPreElement>()
+  const [scrollerRef, overflowing] = useOverflow<HTMLPreElement>()
 
   return (
     <pre
