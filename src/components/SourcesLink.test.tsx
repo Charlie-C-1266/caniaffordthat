@@ -2,6 +2,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 import { SourcesLink } from './SourcesLink'
+import { newTabName } from '../test/newTabName'
 
 const getLink = () => screen.getByTestId('sources-link')
 
@@ -19,7 +20,16 @@ describe('SourcesLink', () => {
     // A mid-flow click must not cost the user the figures they've typed, and
     // noopener/noreferrer is the standard guard on a new-tab link.
     expect(link.getAttribute('rel')).toBe('noopener noreferrer')
-    expect(link.textContent).toBe('Our sources')
+    expect(link.textContent?.replace(/\s+/g, ' ')).toBe('Our sources (opens in a new tab)')
+  })
+
+  it('says it opens a new tab, in a visually-hidden suffix after the text it shows (#379)', () => {
+    render(<SourcesLink />)
+    const link = screen.getByRole('link', { name: newTabName('Our sources') })
+    const hidden = Array.from(link.querySelectorAll('.visually-hidden'))
+    expect(hidden.map((el) => el.textContent)).toEqual([' (opens in a new tab)'])
+    // What's left on screen is the pill's own text, unchanged.
+    expect(link.firstChild?.textContent?.trim()).toBe('Our sources')
   })
 
   it('takes its background from the `.pill-control` class, not an inline style, so the CSS hover can apply', () => {
@@ -36,7 +46,7 @@ describe('SourcesLink', () => {
   it('renders with no props and keeps the pill border token', () => {
     render(<SourcesLink />)
 
-    const link = screen.getByRole('link', { name: 'Our sources' })
+    const link = screen.getByRole('link', { name: newTabName('Our sources') })
     expect(link.style.border).toBe('1px solid var(--pill-border)')
     expect(link.style.textDecoration).toBe('none')
   })

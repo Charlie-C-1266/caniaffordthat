@@ -4,6 +4,7 @@ import { screen, cleanup, act } from '@testing-library/react'
 import { renderWithCalculator, calculator } from '../../test/renderWithCalculator'
 import { DEDUCTIONS_TAKE_ALL_PAY_RESULT, ResultStep } from './ResultStep'
 import type { CalculatorState } from '../../state/types'
+import { newTabName } from '../../test/newTabName'
 
 // The calculation engines behind this step are well tested; what wasn't is
 // the routing decision the step itself owns — which of the two result cards
@@ -46,7 +47,7 @@ describe('ResultStep routing', () => {
       expect(vehicleCardIsShown()).toBe(true)
       expect(standardCardIsShown()).toBe(false)
       // The vehicle-only methodology link confirms it really is that card.
-      expect(screen.getByRole('link', { name: 'See exactly how these numbers are worked out →' })).toBeTruthy()
+      expect(screen.getByRole('link', { name: newTabName('See exactly how these numbers are worked out →') })).toBeTruthy()
     })
 
     it('renders the standard card for an ordinary goal', () => {

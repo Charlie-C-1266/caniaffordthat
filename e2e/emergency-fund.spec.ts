@@ -83,4 +83,18 @@ test.describe('emergency fund', () => {
     expect(body, 'no interest row').not.toContain('INTEREST')
     expect(body, 'no financed amount').not.toContain('AMOUNT TO FINANCE')
   })
+
+  test('suggests the next month of cover up from what is set aside, not a 1-month cushion (#357)', async ({ page }) => {
+    // £3,000 already set aside on £1,000/month essentials is three months of a
+    // 12-month fund. 5% of £1,000 spare is £50/month towards the remaining
+    // £9,000 — 180 months, so the fund offers a milestone, and it used to be
+    // the one month they already had three times over.
+    await page.goto('/?goalId=emergency&mode=save&saveFlavor=duration&takeHome=2000&housing=1000&savings=3000&coverMonths=12&rate=5')
+    await page.getByRole('button', { name: 'Result', exact: true }).click()
+    await page.getByText('Copy result link').waitFor()
+
+    const banner = page.getByTestId('verdict-banner')
+    await expect(banner.getByText(/topping up to a 4-month cushion of £4,000 is your next milestone/)).toBeVisible()
+    await expect(banner).not.toContainText('1-month cushion')
+  })
 })

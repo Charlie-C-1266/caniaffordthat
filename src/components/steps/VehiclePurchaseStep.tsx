@@ -15,7 +15,7 @@ import { TextLink } from '../TextLink'
 import { AprSlider } from '../AprSlider'
 import { VehicleAgeSlider } from '../VehicleAgeSlider'
 import { useCalculator } from '../../state/calculatorContext'
-import { fmt, num } from '../../lib/calculations'
+import { fmt, fmtPenceIfAny, num } from '../../lib/calculations'
 import { TERM_RANGES, UK_AVERAGE_ANNUAL_MILES, estimateBalloon, vehicleAgeAskedOnPurchase } from '../../lib/vehicle'
 import { accentColorFor } from '../../lib/mode'
 import type { BalloonMode, VehicleFinanceMethod } from '../../state/types'
@@ -123,15 +123,17 @@ export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex
                   // Savings at or above the price leave nothing to hand over,
                   // so "That's £0 on the day" named a payment that isn't being
                   // made (#353). Matches the result's covered-outright wording.
+                  // Cash figures keep their pence when there are any, so 40p
+                  // still owed never reads as £0 and the two add up (#373).
                   <>
-                    Your <strong style={{ color: 'var(--text-primary)' }}>{fmt(deposit)}</strong> deposit / part-exchange covers the whole
-                    price — nothing to pay on the day, and no monthly finance payments. Next up: what it costs to run.
+                    Your <strong style={{ color: 'var(--text-primary)' }}>{fmtPenceIfAny(deposit)}</strong> deposit / part-exchange covers
+                    the whole price — nothing to pay on the day, and no monthly finance payments. Next up: what it costs to run.
                   </>
                 ) : (
                   <>
-                    That's <strong style={{ color: 'var(--text-primary)' }}>{fmt(price - deposit)}</strong> on the day
-                    {deposit > 0 && <> after your {fmt(deposit)} deposit / part-exchange</>} — no monthly finance payments. Next up: what it
-                    costs to run.
+                    That's <strong style={{ color: 'var(--text-primary)' }}>{fmtPenceIfAny(price - deposit)}</strong> on the day
+                    {deposit > 0 && <> after your {fmtPenceIfAny(deposit)} deposit / part-exchange</>} — no monthly finance payments. Next
+                    up: what it costs to run.
                   </>
                 )
               ) : (

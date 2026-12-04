@@ -69,6 +69,22 @@ function cashResult(overrides: Partial<VehicleResult> = {}): VehicleResult {
   })
 }
 
+/** Nothing borrowed: `deriveVehicleResult` leaves the payment at £0, drops the balloon and the chart, and keeps `upfront` as the deposit. */
+const coveredDeal = (overrides: Partial<VehicleResult> = {}) =>
+  financedResult({
+    price: 10000,
+    deposit: 10000,
+    principal: 0,
+    financeMonthly: 0,
+    balloon: null,
+    balloonIsEstimate: false,
+    totalMonthly: 225,
+    upfront: 10000,
+    totalPayable: 10000,
+    interestPaid: 0,
+    ...overrides,
+  })
+
 /** Renders the card under a provider seeded with the fields it reads off state. */
 function renderCard(result: VehicleResult, state: Partial<CalculatorState> = {}) {
   renderWithCalculator(<VehicleResultCard result={result} scrollToIndex={noop} />, { goalId: 'car', ...state })
@@ -124,6 +140,64 @@ describe('VehicleResultCard', () => {
 
       expect(screen.queryByText('FINAL PAYMENT')).toBeNull()
       expect(screen.queryByText('FINAL PAYMENT (EST.)')).toBeNull()
+    })
+  })
+
+  describe('a cash purchase with pence in it (#373)', () => {
+    it.each([
+      ['1p', 9999.99, 0.01, '£9,999.99', '£0.01'],
+      ['40p', 9999.6, 0.4, '£9,999.60', '£0.40'],
+      ['49p', 9999.51, 0.49, '£9,999.51', '£0.49'],
+      ['£1.50', 9998.5, 1.5, '£9,998.50', '£1.50'],
+    ])('shows %s left exactly, beside the exact deposit', (_label, deposit, left, depositText, leftText) => {
+      renderCard(cashResult({ price: 10000, deposit, principal: left, upfront: left }))
+
+      expect(rowValue('CAR')).toBe('Vehicle — £10,000')
+      expect(rowValue('DEPOSIT / PART-EX')).toBe(depositText)
+      expect(rowValue('DUE UPFRONT')).toBe(leftText)
+    })
+
+    it('shows the pence on the price of a car under 50p', () => {
+      renderCard(cashResult({ price: 0.4, deposit: 0, principal: 0.4, upfront: 0.4 }))
+
+      expect(rowValue('CAR')).toBe('Vehicle — £0.40')
+      expect(rowValue('DEPOSIT / PART-EX')).toBe('£0')
+      expect(rowValue('DUE UPFRONT')).toBe('£0.40')
+    })
+  })
+
+  describe('a finance deal the deposit covers (#350)', () => {
+    it.each(['pcp', 'hp', 'loan'] as const)('takes the cash layout on %s, with no agreement rows', (method) => {
+      renderCard(coveredDeal({ method }))
+
+      expect(rowValue('DEPOSIT / PART-EX')).toBe('£10,000')
+      expect(rowValue('DUE UPFRONT')).toBe('£0')
+      for (const label of [
+        'PCP PAYMENT',
+        'HIRE PURCHASE PAYMENT',
+        'PERSONAL LOAN PAYMENT',
+        'AMOUNT FINANCED',
+        'TERM',
+        'APR',
+        'FINAL PAYMENT',
+        'FINAL PAYMENT (EST.)',
+        'TOTAL INTEREST',
+        'TOTAL IF YOU KEEP IT',
+        'TOTAL PAYABLE',
+      ]) {
+        expect(screen.queryByText(label)).toBeNull()
+      }
+      // The running costs are still itemised.
+      expect(rowValue('FUEL')).toBe('£95')
+      expect(rowValue('TOTAL / MONTH')).toBe('£225')
+    })
+
+    it('keeps the agreement rows when even £1 is financed', () => {
+      renderCard(coveredDeal({ method: 'hp', deposit: 9999, principal: 1, upfront: 9999 }))
+
+      expect(rowValue('HIRE PURCHASE PAYMENT')).toBe('£0')
+      expect(rowValue('AMOUNT FINANCED')).toBe('£1')
+      expect(screen.queryByText('DUE UPFRONT')).toBeNull()
     })
   })
 

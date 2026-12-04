@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { SOURCES } from '../src/lib/sources'
+import { newTabName } from '../src/test/newTabName'
 
 test.describe('sources & ethos page', () => {
   test('covers the ethos, the annotated source list, methodology links and helpful reading', async ({ page }) => {
@@ -25,8 +26,8 @@ test.describe('sources & ethos page', () => {
     )
 
     // The helpful-reading list is seeded and framed as non-citations.
-    await expect(page.getByRole('link', { name: 'MoneyHelper', exact: true })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'StepChange', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: newTabName('MoneyHelper'), exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: newTabName('StepChange'), exact: true })).toBeVisible()
     await expect(page.getByText(/places we'd genuinely send a friend/)).toBeVisible()
   })
 
@@ -72,7 +73,7 @@ test.describe('sources & ethos page: student loan and pension citations', () => 
 
     await Promise.all(
       CITATIONS.map(async (source) => {
-        const link = page.getByRole('link', { name: source.label, exact: true })
+        const link = page.getByRole('link', { name: newTabName(source.label), exact: true })
         await expect(link, source.label).toHaveCount(1)
         await expect(link, source.label).toHaveAttribute('href', source.url)
         // External citations open in a new tab, with the opener guard.

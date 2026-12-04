@@ -2,7 +2,8 @@ import { ICONS, type IconName } from './iconRegistry'
 
 interface IconProps {
   name: IconName
-  size?: number
+  /** Pixels, or any CSS length — `'0.85em'` sizes an inline icon to the text around it. */
+  size?: number | string
   color?: string
   strokeWidth?: number
 }
