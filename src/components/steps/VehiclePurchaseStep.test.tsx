@@ -212,6 +212,38 @@ describe('VehiclePurchaseStep cash summary', () => {
     expect(screen.queryByText(/covers the whole price/)).toBeNull()
   })
 
+  it.each([
+    ['1p', '17999.99', '£0.01', '£17,999.99'],
+    ['40p', '17999.60', '£0.40', '£17,999.60'],
+    ['49p', '17999.51', '£0.49', '£17,999.51'],
+    ['50p', '17999.50', '£0.50', '£17,999.50'],
+    ['99p', '17999.01', '£0.99', '£17,999.01'],
+    ['£1.50', '17998.50', '£1.50', '£17,998.50'],
+  ])('shows %s left on the day exactly, after the exact deposit (#373)', (_label, savings, left, deposit) => {
+    // `fmt` rounded under 50p to "That's £0 on the day", and 50p to £1 beside
+    // a deposit rounded up to the full price.
+    renderStep({ vehicleMethod: 'cash', savings })
+
+    expect(screen.getByText(left)).toBeTruthy()
+    expect(screen.getByText(new RegExp(`after your ${deposit.replace('.', '\\.')} deposit / part-exchange`))).toBeTruthy()
+    expect(screen.queryByText(fmt(0))).toBeNull()
+    expect(screen.queryByText(/covers the whole price/)).toBeNull()
+  })
+
+  it('shows the pence on a car priced under 50p with no deposit (#373)', () => {
+    renderStep({ vehicleMethod: 'cash', itemPrice: '0.40', savings: '0' })
+
+    expect(screen.getByText('£0.40')).toBeTruthy()
+    expect(screen.queryByText(/deposit \/ part-exchange/)).toBeNull()
+  })
+
+  it('quotes a deposit in pence to the penny when it covers a price in pence (#373)', () => {
+    renderStep({ vehicleMethod: 'cash', itemPrice: '18000.40', savings: '18000.40' })
+
+    expect(screen.getByText(/deposit \/ part-exchange covers the whole price/)).toBeTruthy()
+    expect(screen.getByText('£18,000.40')).toBeTruthy()
+  })
+
   it('asks for the price instead of computing against nothing', () => {
     renderStep({ vehicleMethod: 'cash', itemPrice: '' })
 
