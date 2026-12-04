@@ -40,4 +40,19 @@ test.describe('reverse "what salary?" flip panel', () => {
     await expect(page.getByText('£45,250/yr')).toBeVisible()
     await expect(page.getByText(/already earn enough/i)).toBeVisible()
   })
+
+  test('a fixed monthly saving judged "No" still gets a flip (#392)', async ({ page }) => {
+    // The repro link from #392: £1,500/month towards £6,000 on £1,000 take-home.
+    await page.goto(
+      '/?goalId=luxury&mode=save&saveFlavor=duration&itemPrice=6000&takeHomeMode=takehome&takeHome=1000&rateMode=amount&monthlyAmount=1500&growth=0',
+    )
+    await goToResult(page)
+
+    await expect(page.getByText(/No — that's a stretch/)).toBeVisible()
+    await expect(page.getByText(/what salary would this take/i)).toBeVisible()
+    // Spare cash needed is the £1,500 itself, on top of £0 outgoings.
+    const takeHomeNeeded = page.getByText('TAKE-HOME NEEDED').locator('..')
+    await expect(takeHomeNeeded).toContainText('£1,500/mo')
+    await expect(page.getByText('PAY RISE NEEDED')).toBeVisible()
+  })
 })

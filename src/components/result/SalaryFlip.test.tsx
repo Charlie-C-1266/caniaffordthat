@@ -8,6 +8,7 @@ import type { TaxYear } from '../../lib/taxYears'
 import { netFromGross } from '../../lib/salary'
 import { FIVE_PENCE_TAPER_TAX_YEAR, STEEP_TAPER_TAX_YEAR } from '../../test/taxYearFixtures'
 import type { PayProfile } from '../../lib/deductions'
+import { newTabName } from '../../test/newTabName'
 
 // The engine (lib/reverse.ts) is already well tested; these tests cover the
 // *display* branching this component owns: which subheadline renders, which
@@ -58,14 +59,16 @@ describe('SalaryFlip display branches', () => {
       ),
     ).toBeTruthy()
     expect(screen.getByText('YOU CAN COVER IT')).toBeTruthy()
-    expect(screen.getByText(`${fmt(roundSalary(Math.abs(known(flip.grossGap))))} to spare`)).toBeTruthy()
+    // The margin is the difference between the two salaries as shown (#358).
+    expect(screen.getByText(`${fmt(roundSalary(known(flip.currentGross)) - roundSalary(flip.requiredGross))} to spare`)).toBeTruthy()
   })
 
   it('renders the pay-rise subheadline with the rounded gap and monthly-gap figures when pay falls short', () => {
     const flip = renderFlip(3000, 2000)
     expect(flip.alreadyEnough).toBe(false)
 
-    const gap = roundSalary(Math.abs(known(flip.grossGap)))
+    // The rise is the difference between the two salaries as shown (#358).
+    const gap = roundSalary(flip.requiredGross) - roundSalary(known(flip.currentGross))
     expect(
       screen.getByText(
         `That's roughly a ${fmt(gap)} pay rise on your estimated ${fmt(roundSalary(known(flip.currentGross)))} — about ${fmt(
@@ -116,6 +119,15 @@ describe('SalaryFlip display branches', () => {
     expect(screen.queryByText(/tax trap/)).toBeNull()
   })
 
+  it('links to the salary methodology through TextLink, saying it opens a new tab (#379)', () => {
+    renderFlip(3000, 2000)
+    const link = screen.getByRole('link', { name: newTabName('See how this is worked out →') })
+    expect(link.getAttribute('href')).toBe('/methodology/salary/')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  })
+
   it('renders the required gross figure rounded to the nearest £100, as headline and breakdown row', () => {
     const flip = renderFlip(3000, 2000)
     expect(screen.getAllByText(`${fmt(roundSalary(flip.requiredGross))}/yr`)).toHaveLength(2)
@@ -142,7 +154,7 @@ describe('SalaryFlip with a salary the user typed', () => {
     const flip = renderFlip(3000, salary(40000))
     expect(flip.alreadyEnough).toBe(false)
 
-    const gap = roundSalary(Math.abs(known(flip.grossGap)))
+    const gap = roundSalary(flip.requiredGross) - 40000
     expect(
       screen.getByText(
         `That's roughly a ${fmt(gap)} pay rise on your £40,000 salary — about ${fmt(Math.round(flip.takeHomeMonthlyGap))}/month more take-home.`,
@@ -311,5 +323,215 @@ describe('SalaryFlip under a pay profile', () => {
     cleanup()
     render(<SalaryFlip requiredTakeHomeMonthly={2500} current={takeHome(2000)} accentColor={ACCENT} profile={amountPension(150)} />)
     expect(screen.getByText(/no student loan, £150\/month net pay pension\./)).toBeTruthy()
+  })
+})
+
+/** The value beside a breakdown row's label, as displayed. */
+function rowValue(label: string): string {
+  return screen.getByText(label, { exact: true }).nextElementSibling?.textContent ?? ''
+}
+
+/** A displayed `£12,345` figure (with any suffix) as a number. */
+function pounds(text: string): number {
+  const match = /£([\d,]+)/.exec(text)
+  if (!match) throw new Error(`No £ figure in "${text}"`)
+  return Number(match[1].replaceAll(',', ''))
+}
+
+/** The panel's text, for checks that no figure in it reads £0. */
+const panelText = () => document.body.textContent ?? ''
+
+/** Every way a gap that rounded to nothing used to be quoted (#358). */
+const ZERO_GAP = /£0 pay rise|£0\/yr|£0\/month more|£0\/mo|£0 to spare/
+
+/** What the total row says, beside what the two salary rows above it imply it should say. */
+interface TotalReading {
+  /** The total row's figure, or `'worded'` for a gap the rounding swallowed. */
+  shown: number | 'worded'
+  /** The salary rows' difference the right way round, or `'worded'` when it isn't above zero. */
+  fromRows: number | 'worded'
+  /** Whether any figure in the panel reads as a £0 gap. */
+  zeroGap: boolean
+}
+
+/**
+ * Reads the total row against the two salary rows as displayed: a pay rise is
+ * the salary needed minus the user's, a margin to spare the reverse, and the
+ * worded values stand for a gap that isn't above zero once rounded.
+ */
+function readTotal(salaryLabel: 'YOUR SALARY' | 'YOUR SALARY (EST.)'): TotalReading {
+  const needed = pounds(rowValue('SALARY NEEDED'))
+  const yours = pounds(rowValue(salaryLabel))
+  const covered = screen.queryByText('YOU CAN COVER IT') !== null
+  const total = rowValue(covered ? 'YOU CAN COVER IT' : 'PAY RISE NEEDED')
+  const difference = covered ? yours - needed : needed - yours
+  return {
+    shown: total === 'only just' || total === 'under £100/yr' ? 'worded' : pounds(total),
+    fromRows: difference > 0 ? difference : 'worded',
+    zeroGap: ZERO_GAP.test(panelText()),
+  }
+}
+
+/** Asserts the total row agrees with the salary rows, and nothing reads £0. */
+function expectRowsAddUp(salaryLabel: 'YOUR SALARY' | 'YOUR SALARY (EST.)') {
+  const { shown, fromRows, zeroGap } = readTotal(salaryLabel)
+  expect(shown).toBe(fromRows)
+  expect(zeroGap).toBe(false)
+}
+
+/**
+ * Renders a flip for every gap and a few pence either side, and returns each
+ * case whose total row disagrees with its salary rows or reads £0.
+ */
+function disagreements(current: number, pay: CurrentPay, salaryLabel: 'YOUR SALARY' | 'YOUR SALARY (EST.)'): string[] {
+  const found: string[] = []
+  for (const gap of gapsFrom(current)) {
+    for (const pence of PENNIES) {
+      renderFlip(monthlyNet(current + gap) + pence, pay)
+      const { shown, fromRows, zeroGap } = readTotal(salaryLabel)
+      if (shown !== fromRows || zeroGap)
+        found.push(`gap ${gap}${pence ? ` ${pence > 0 ? '+' : '−'}30p/mo` : ''}: shows ${shown}, rows ${fromRows}`)
+      cleanup()
+    }
+  }
+  return found
+}
+
+/** A few pence a month either side of an exact gap. */
+const PENNIES = [-0.3, 0, 0.3]
+
+/** The gaps from `GROSS_GAPS` that leave a salary needed of at least £5,000. */
+const gapsFrom = (current: number) => GROSS_GAPS.filter((gap) => current + gap >= 5000)
+
+/** Gross gaps, either side, from a few pounds a year to tens of thousands. */
+const GROSS_GAPS = [-20000, -2500, -149, -101, -60, -49, -1, 0, 1, 49, 51, 99, 101, 149, 151, 2500, 20000]
+
+/** A month's take-home on `gross` a year, under the current table. */
+const monthlyNet = (gross: number) => netFromGross(gross) / 12
+
+describe('SalaryFlip rows that add up, and gaps that never read £0 (#358)', () => {
+  afterEach(cleanup)
+
+  it("quotes the pay rise the rows show, not the raw gap rounded on its own (#358's £300)", () => {
+    // £2,000 take-home is about £28,400; £2,020 needs about £28,800. The raw
+    // gap rounded on its own came to £300.
+    const flip = renderFlip(2020, 2000)
+    expect(roundSalary(Math.abs(known(flip.grossGap)))).toBe(300)
+
+    expect(rowValue('SALARY NEEDED')).toBe('£28,800/yr')
+    expect(rowValue('YOUR SALARY (EST.)')).toBe('£28,400/yr')
+    expect(rowValue('PAY RISE NEEDED')).toBe('£400/yr')
+    expect(screen.getByText(/^That's roughly a £400 pay rise on your estimated £28,400/)).toBeTruthy()
+  })
+
+  it('says a pay rise of a few pence a month is within £100, never £0', () => {
+    const flip = renderFlip(monthlyNet(30000) + 0.3, salary(30000))
+    expect(flip.alreadyEnough).toBe(false)
+
+    expect(
+      screen.getByText("That's within £100 of your £30,000 salary — a very small pay rise would cover it, about £1/month more take-home."),
+    ).toBeTruthy()
+    expect(rowValue('SALARY NEEDED')).toBe('£30,000/yr')
+    expect(rowValue('PAY RISE NEEDED')).toBe('under £100/yr')
+    expectRowsAddUp('YOUR SALARY')
+  })
+
+  it('says a margin of a few pence a month covers it only just, never £0 to spare', () => {
+    const flip = renderFlip(monthlyNet(30000) - 0.3, salary(30000))
+    expect(flip.alreadyEnough).toBe(true)
+
+    expect(screen.getByText("You already earn just enough — this needs about £30,000 a year, and you're on £30,000.")).toBeTruthy()
+    expect(rowValue('YOU CAN COVER IT')).toBe('only just')
+    expectRowsAddUp('YOUR SALARY')
+  })
+
+  it('words a few pence over an estimated salary the same way', () => {
+    const flip = renderFlip(2000.3, 2000)
+    expect(flip.alreadyEnough).toBe(false)
+
+    expect(
+      screen.getByText(/^That's within £100 of your estimated £28,400 — a very small pay rise would cover it, about £1\/month/),
+    ).toBeTruthy()
+    expect(rowValue('PAY RISE NEEDED')).toBe('under £100/yr')
+    expectRowsAddUp('YOUR SALARY (EST.)')
+  })
+
+  it('treats an exact match as covered only just', () => {
+    renderFlip(2000, 2000)
+    expect(rowValue('YOU CAN COVER IT')).toBe('only just')
+    expectRowsAddUp('YOUR SALARY (EST.)')
+
+    cleanup()
+    const flip = renderFlip(monthlyNet(30000), salary(30000))
+    expect(flip.alreadyEnough).toBe(true)
+    expect(flip.takeHomeMonthlyGap).toBe(0)
+    expect(rowValue('YOU CAN COVER IT')).toBe('only just')
+    expectRowsAddUp('YOUR SALARY')
+  })
+
+  it.each([
+    // A typed salary is shown to the pound, so the pay rise is too: the salary
+    // needed rounds to £100 either side of £30,050.
+    [30040, '£30,000/yr', 'under £100/yr'],
+    [30060, '£30,100/yr', '£100/yr'],
+    [30100, '£30,100/yr', '£100/yr'],
+    [30149, '£30,100/yr', '£100/yr'],
+    [30151, '£30,200/yr', '£200/yr'],
+  ])('rounds a salary needed of about £%i either side of the £100 boundary consistently', (needed, salaryRow, riseRow) => {
+    renderFlip(monthlyNet(needed), salary(30000))
+    expect(rowValue('SALARY NEEDED')).toBe(salaryRow)
+    expect(rowValue('PAY RISE NEEDED')).toBe(riseRow)
+    expectRowsAddUp('YOUR SALARY')
+  })
+
+  it('quotes a typed salary to the pound in the pay rise, so the rows still subtract', () => {
+    // £45,250 typed; the salary needed shows as £50,000, a £4,750 rise.
+    renderFlip(monthlyNet(50000), salary(45250))
+    expect(rowValue('PAY RISE NEEDED')).toBe('£4,750/yr')
+    expect(screen.getByText(/^That's roughly a £4,750 pay rise on your £45,250 salary/)).toBeTruthy()
+    expectRowsAddUp('YOUR SALARY')
+  })
+
+  it('reads at least £1 for a take-home shortfall of pennies with no single current salary', () => {
+    const ambiguous = 57500 / 12
+    const flip = renderFlip(ambiguous + 0.3, ambiguous, STEEP_TAPER_TAX_YEAR)
+    expect(flip.currentGross).toBeNull()
+
+    expect(screen.getByText(/about £1\/month more take-home than you have now\.$/)).toBeTruthy()
+    expect(rowValue('MORE TAKE-HOME NEEDED')).toBe('£1/mo')
+    expect(panelText()).not.toMatch(ZERO_GAP)
+
+    cleanup()
+    renderFlip(ambiguous - 0.3, ambiguous, STEEP_TAPER_TAX_YEAR)
+    expect(screen.getByText(/^You already take home just enough — this needs about/)).toBeTruthy()
+    expect(rowValue('YOU CAN COVER IT')).toBe('only just')
+    expect(panelText()).not.toMatch(ZERO_GAP)
+  })
+
+  it('keeps the lower-salary note in step with the pay rise it explains', () => {
+    // The note's "next salary that does", less the user's own, is the rise.
+    renderFlip(57300 / 12, salary(104000), STEEP_TAPER_TAX_YEAR)
+    expect(screen.getByText(/the next salary that does is about £108,100\.$/)).toBeTruthy()
+    expect(rowValue('PAY RISE NEEDED')).toBe('£4,100/yr')
+  })
+
+  it('keeps the plateau note in step with the rows', () => {
+    renderFlip(58700 / 12, 3000, STEEP_TAPER_TAX_YEAR)
+    expect(screen.getByText(/the first salary past that stretch to take home enough is about £110,800\.$/)).toBeTruthy()
+    expect(rowValue('SALARY NEEDED')).toBe('£110,800/yr')
+    expectRowsAddUp('YOUR SALARY (EST.)')
+  })
+
+  // A spread of salaries, with gaps from a few pence a month to tens of
+  // thousands a year either side, in both ways of entering pay. A plan always
+  // needs some take-home, so the salary needed stays well above nothing.
+  const SALARIES = [12000, 12570, 18000, 24500, 30000, 37430, 45250, 50270, 62000, 87650, 99999, 100000, 112345, 125140, 150000]
+
+  it.each(SALARIES)('adds up for a typed salary of £%i, whatever the gap', (current) => {
+    expect(disagreements(current, salary(current), 'YOUR SALARY')).toEqual([])
+  })
+
+  it.each(SALARIES)('adds up for the take-home of a £%i salary, whatever the gap', (current) => {
+    expect(disagreements(current, takeHome(monthlyNet(current)), 'YOUR SALARY (EST.)')).toEqual([])
   })
 })

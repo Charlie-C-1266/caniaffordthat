@@ -25,6 +25,21 @@ const fixedAmount = (overrides: Partial<CalculatorState> = {}) =>
 const emergency = (overrides: Partial<CalculatorState>) =>
   makeState({ goalId: 'emergency', takeHome: '2500', housing: '1000', coverMonths: 3, term: 12, rate: 25, growth: 0, ...overrides })
 
+/** #392's repro state: £6,000 at £1,500/month on £1,000 take-home, judged "No" because the amount is £500 more than spare cash. */
+const fixedAmountNo = (overrides: Partial<CalculatorState> = {}) =>
+  makeState({
+    goalId: 'luxury',
+    mode: 'save',
+    saveFlavor: 'duration',
+    itemPrice: '6000',
+    takeHomeMode: 'takehome',
+    takeHome: '1000',
+    rateMode: 'amount',
+    monthlyAmount: '1500',
+    growth: 0,
+    ...overrides,
+  })
+
 /** #356's repro state: a £2,500 sofa on £900 take-home against £1,200 housing. */
 const overBudget = (overrides: Partial<CalculatorState> = {}) =>
   makeState({
@@ -96,7 +111,7 @@ describe('deriveResult', () => {
       expect(result?.isFeasible).toBe(true)
       expect(result?.months).toBe(100)
       expect(result?.isAffordable).toBe(false)
-      expect(result?.verdictSub).toMatch(/over 5 years/i)
+      expect(result?.verdictSub).toBe("That's over 5 years — try saving a bigger share each month.")
     })
 
     it('uses a fixed monthly amount instead of the % rate when rateMode is "amount"', () => {
@@ -250,6 +265,32 @@ describe('deriveResult', () => {
     })
 
     it.each([
+      [
+        'a 1-month fund, where that cushion is the whole goal',
+        { coverMonths: 1 },
+        'Your 1-month cushion of £1,200 is the target once there is.',
+      ],
+      [
+        'a month already set aside',
+        { coverMonths: 3, savings: '1200' },
+        'Topping up to a 2-month cushion of £2,400 is the next target once there is.',
+      ],
+      [
+        'savings within a month of the goal',
+        { coverMonths: 3, savings: '2400' },
+        'Your 3-month cushion of £3,600 is the target once there is.',
+      ],
+    ])('names the next cushion the user lacks, not a 1-month first target, for %s (#357)', (_label, overrides, expected) => {
+      const result = deriveResult(
+        makeState({ goalId: 'emergency', mode: 'save', saveFlavor: 'duration', takeHome: '1100', housing: '1200', ...overrides }),
+      )!
+      expect(result.spareCash).toBe(0)
+      expect(result.verdictSub).toContain("so there's nothing left to save from.")
+      expect(result.verdictSub).toContain(expected)
+      expect(result.verdictSub).not.toContain('A 1-month cushion')
+    })
+
+    it.each([
       ['40p', '1199.60'],
       ['49p', '1199.51'],
     ])('writes a %s shortfall as £1, never as £0 (#335)', (_label, takeHome) => {
@@ -312,7 +353,9 @@ describe('deriveResult', () => {
       )!
       expect(result.spareCash).toBe(1)
       expect(result.isFeasible).toBe(false)
-      expect(result.verdictSub).toContain('Set aside whatever you can each month')
+      // Nothing is set aside towards the 12 months, so one month is still a
+      // genuine first step (#357).
+      expect(result.verdictSub).toBe('Set aside whatever you can each month — even £1,999 (a 1-month cushion) is a solid first milestone.')
       expect(result.verdictSub).not.toContain('nothing left to save from')
     })
 
@@ -580,8 +623,11 @@ describe('deriveResult', () => {
       )
       expect(result?.isAffordable).toBe(false)
       expect(result?.verdictText).toBe('This one will take time.')
-      expect(result?.verdictSub).toMatch(/1-month cushion/)
-      expect(result?.verdictSub).toMatch(/£1,000/)
+      // Nothing is set aside yet and the fund is 3 months, so one month is a
+      // genuine step towards it (#357).
+      expect(result?.verdictSub).toBe(
+        'The full 3-month fund is a way off — start with a 1-month cushion of £1,000 as your first milestone.',
+      )
     })
 
     it('honours a goal date: sizes the monthly saving to hit the cushion by then', () => {
@@ -793,18 +839,74 @@ describe('deriveResult', () => {
       expect(result?.requiredTakeHomeMonthly).toBeCloseTo(200, 6)
     })
 
-    it('is null for a fixed-amount save, which does not depend on income', () => {
-      const result = deriveResult(
-        makeState({
-          mode: 'save',
-          saveFlavor: 'duration',
-          rateMode: 'amount',
-          monthlyAmount: '250',
-          itemPrice: '2000',
-          takeHome: '2000',
-        }),
-      )
-      expect(result?.requiredTakeHomeMonthly).toBeNull()
+    describe('for a fixed-amount save (#392)', () => {
+      it('is outgoings plus the amount, so a plan judged "No" gets a flip', () => {
+        const result = deriveResult(fixedAmountNo())!
+        expect(result.isAffordable).toBe(false)
+        expect(result.requiredTakeHomeMonthly).toBe(1500)
+      })
+
+      it('matches the same plan entered as "save by a date"', () => {
+        const byDate = deriveResult(fixedAmountNo({ saveFlavor: 'goal', goalMonths: 4 }))!
+        expect(byDate.contribution).toBeCloseTo(1500, 6)
+        expect(deriveResult(fixedAmountNo())!.requiredTakeHomeMonthly).toBeCloseTo(byDate.requiredTakeHomeMonthly!, 6)
+      })
+
+      it('sits within take-home when the amount fits spare cash', () => {
+        const result = deriveResult(fixedAmountNo({ monthlyAmount: '250', itemPrice: '2000' }))!
+        expect(result.isAffordable).toBe(true)
+        expect(result.requiredTakeHomeMonthly).toBe(250)
+        expect(result.requiredTakeHomeMonthly!).toBeLessThanOrEqual(1000)
+      })
+
+      it('adds back regular saving and outgoings, as spare cash takes them off', () => {
+        const result = deriveResult(fixedAmountNo({ housing: '400', utilities: '100', savingsMonthly: '200' }))!
+        // Spare cash £300; the plan needs £1,500 on top of £700 committed.
+        expect(result.spareCash).toBe(300)
+        expect(result.requiredTakeHomeMonthly).toBe(2200)
+      })
+
+      it('lands exactly on take-home when the amount equals spare cash', () => {
+        const result = deriveResult(fixedAmountNo({ monthlyAmount: '1000' }))!
+        expect(result.fits).toBe(true)
+        expect(result.isAffordable).toBe(true)
+        expect(result.requiredTakeHomeMonthly).toBe(1000)
+      })
+
+      it('sits a penny over take-home when the amount is 1p above spare cash', () => {
+        const result = deriveResult(fixedAmountNo({ monthlyAmount: '1000.01' }))!
+        expect(result.isAffordable).toBe(false)
+        expect(result.requiredTakeHomeMonthly).toBeCloseTo(1000.01, 6)
+      })
+
+      it.each([
+        ['£0', '0'],
+        ['blank', ''],
+      ])('is null for an amount of %s, which never reaches the target', (_label, monthlyAmount) => {
+        expect(deriveResult(fixedAmountNo({ monthlyAmount }))?.requiredTakeHomeMonthly).toBeNull()
+      })
+
+      it('is null when the plan runs past the 60-month cap, which no income shortens', () => {
+        // £6,000 at £100/month is exactly 60 months; at £99/month it is 61.
+        expect(deriveResult(fixedAmountNo({ monthlyAmount: '100' }))?.requiredTakeHomeMonthly).toBe(100)
+        const tooLong = deriveResult(fixedAmountNo({ monthlyAmount: '99' }))!
+        expect(tooLong.months).toBe(61)
+        expect(tooLong.isAffordable).toBe(false)
+        expect(tooLong.requiredTakeHomeMonthly).toBeNull()
+      })
+
+      it('is the same in salary mode, which the flip reverses to a gross salary', () => {
+        const result = deriveResult(fixedAmountNo({ takeHomeMode: 'salary', grossSalary: '15000', takeHome: '1000' }))!
+        expect(result.requiredTakeHomeMonthly).toBe(1500)
+      })
+
+      it("is null for the emergency fund's fixed amount, whose verdict reads only the timeline", () => {
+        const result = deriveResult(emergency({ saveFlavor: 'duration', rateMode: 'amount', monthlyAmount: '5000' }))!
+        // £5,000/month against £1,500 spare cash, yet still "Yes": no flip to show.
+        expect(result.fits).toBe(false)
+        expect(result.isAffordable).toBe(true)
+        expect(result.requiredTakeHomeMonthly).toBeNull()
+      })
     })
   })
 })
@@ -1212,5 +1314,236 @@ describe('deriveResult — infeasible and boundary plans', () => {
     for (const text of [result?.headline, result?.subheadline, result?.verdictSub, result?.verdictText]) {
       expect(text).not.toMatch(/NaN|Infinity/)
     }
+  })
+})
+
+/**
+ * A "how long?" plan saving £100/month at 0% growth towards a price of
+ * `months` × £100, so it finishes in exactly `months` months — in either rate
+ * mode. Percent mode gets there as 100% of £100 spare cash; fixed-amount mode
+ * types the £100 against £2,000 spare cash, so it always fits.
+ */
+const plainPlan = (rateMode: CalculatorState['rateMode'], months: number) =>
+  makeState({
+    goalId: 'big',
+    mode: 'save',
+    saveFlavor: 'duration',
+    rateMode,
+    itemPrice: String(months * 100),
+    growth: 0,
+    ...(rateMode === 'percent' ? { takeHome: '100', rate: 100 } : { takeHome: '2000', monthlyAmount: '100' }),
+  })
+
+/** #381's repro link: a fixed £1/month towards `itemPrice`, so the plan takes exactly `itemPrice` months. */
+const poundAMonthLink = (itemPrice: number) =>
+  `?goalId=big&mode=save&saveFlavor=duration&rateMode=amount&monthlyAmount=1&itemPrice=${itemPrice}&takeHome=2000`
+
+/** #357's repro budget: an emergency fund on £2,000 take-home with £1,000 housing, saved as a share of spare cash at 0% growth. */
+const slowCushion = (overrides: Partial<CalculatorState>) =>
+  makeState({
+    goalId: 'emergency',
+    mode: 'save',
+    saveFlavor: 'duration',
+    rateMode: 'percent',
+    takeHome: '2000',
+    housing: '1000',
+    growth: 0,
+    ...overrides,
+  })
+
+describe('deriveResult — saving plans at the 600-month and 5-year limits', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 6, 15)) // 15 July 2026
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  describe('a plan finishing in exactly month 600 is reachable (#381)', () => {
+    it('reads £600 at £1/month as 600 months, with the over-5-years sub', () => {
+      const result = deriveResult(hydrateStateFromUrl(poundAMonthLink(600)))!
+      expect(result.isFeasible).toBe(true)
+      expect(result.months).toBe(600)
+      expect(result.headline).toBe('600\u00a0months\u00a0— July\u00a02076')
+      expect(result.subheadline).toBe("Saving £1/month, you'll reach £600 by then.")
+      expect(result.verdictSub).toBe("That's over 5 years — try saving more each month.")
+      expect(result.verdictSub).not.toMatch(/lower the price/)
+      expect(result.isAffordable).toBe(false)
+      expect(result.projection).not.toBeNull()
+    })
+
+    it('keeps 599 months feasible and calls £601 never reachable', () => {
+      expect(deriveResult(hydrateStateFromUrl(poundAMonthLink(599)))!.headline).toBe('599\u00a0months\u00a0— June\u00a02076')
+      const past = deriveResult(hydrateStateFromUrl(poundAMonthLink(601)))!
+      expect(past.isFeasible).toBe(false)
+      expect(past.headline).toBe('')
+      expect(past.verdictSub).toBe('Increase how much you save each month, or lower the price.')
+    })
+  })
+
+  describe('the over-5-years advice names the control the user set (#382)', () => {
+    it.each([
+      ['percent', 'try saving a bigger share each month'],
+      ['amount', 'try saving more each month'],
+    ] as const)('in %s mode, says "%s" past 60 months', (rateMode, advice) => {
+      for (const months of [61, 599]) {
+        const result = deriveResult(plainPlan(rateMode, months))!
+        expect(result.months).toBe(months)
+        expect(result.isFeasible).toBe(true)
+        expect(result.isAffordable).toBe(false)
+        expect(result.verdictSub).toBe(`That's over 5 years — ${advice}.`)
+      }
+    })
+
+    it('never mentions a share in fixed-amount mode', () => {
+      for (const months of [61, 599, 600]) {
+        expect(deriveResult(plainPlan('amount', months))!.verdictSub).not.toMatch(/share/)
+      }
+    })
+
+    it.each(['percent', 'amount'] as const)('leaves a plan of exactly 60 months on the within-cap sentence (%s)', (rateMode) => {
+      const result = deriveResult(plainPlan(rateMode, 60))!
+      expect(result.months).toBe(60)
+      expect(result.isAffordable).toBe(true)
+      expect(result.verdictSub).toBe('Saving £100/month gets you there by July 2031.')
+    })
+
+    it.each(['percent', 'amount'] as const)('leaves the never-reachable sentence unchanged (%s)', (rateMode) => {
+      const result = deriveResult(plainPlan(rateMode, 601))!
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toBe('Increase how much you save each month, or lower the price.')
+    })
+  })
+
+  describe("the emergency fund's milestone is a step it hasn't reached yet (#357)", () => {
+    it('offers no 1-month milestone when one month is the whole fund', () => {
+      // £10/month (1% of £1,000 spare) towards a £1,000 fund: 100 months.
+      const result = deriveResult(slowCushion({ coverMonths: 1, rate: 1 }))!
+      expect(result.months).toBe(100)
+      expect(result.verdictSub).toBe(
+        'At this rate your 1-month cushion is a way off — saving a bigger share each month gets you there sooner.',
+      )
+      expect(result.verdictSub).not.toMatch(/milestone/)
+    })
+
+    it('offers no 1-month milestone on a never-reachable 1-month fund', () => {
+      // 50p/month (1% of £50 spare) towards £1,950: past 600 months.
+      const result = deriveResult(slowCushion({ housing: '1950', coverMonths: 1, rate: 1 }))!
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toBe(
+        'At this rate your 1-month cushion is out of reach — saving a bigger share each month is what gets you there.',
+      )
+      expect(result.verdictSub).not.toMatch(/milestone/)
+    })
+
+    it('loads the repro link and suggests the next month up from what is set aside', () => {
+      // £3,000 set aside on £1,000/month essentials is 3 months already; £50 a
+      // month towards the remaining £9,000 is 180 months.
+      const result = deriveResult(
+        hydrateStateFromUrl(
+          '?goalId=emergency&mode=save&saveFlavor=duration&takeHome=2000&housing=1000&savings=3000&coverMonths=12&rate=5',
+        ),
+      )!
+      expect(result.months).toBe(180)
+      expect(result.verdictSub).toBe(
+        'The full 12-month fund is a way off — topping up to a 4-month cushion of £4,000 is your next milestone.',
+      )
+      expect(result.verdictSub).not.toMatch(/1-month cushion/)
+    })
+
+    it.each([
+      // £50/month (5% of £1,000 spare) leaves £11,000 or so to go: over 200 months.
+      ['exactly one month set aside', '1000', 5, 2, '£2,000'],
+      ['a penny short of one month', '999.99', 5, 1, '£1,000'],
+      // £10/month (1%) towards the last £1,000.01: 101 months.
+      ['a penny short of eleven months', '10999.99', 1, 11, '£11,000'],
+    ])('counts whole months set aside to the penny (%s)', (_label, savings, rate, milestone, amount) => {
+      const result = deriveResult(slowCushion({ coverMonths: 12, rate, savings }))!
+      expect(result.isFeasible).toBe(true)
+      expect(result.months).toBeGreaterThan(60)
+      expect(result.verdictSub).toContain(`a ${milestone}-month cushion of ${amount}`)
+      expect(result.verdictSub).toContain(milestone === 1 ? 'first milestone' : 'next milestone')
+    })
+
+    it('counts a whole month set aside when the pound figures would divide to just under it', () => {
+      // £3,000.24 / £1,000.08 divides to 2.9999999999999996 in floating point,
+      // though it is exactly three months.
+      const result = deriveResult(slowCushion({ housing: '1000.08', savings: '3000.24', coverMonths: 12, rate: 5 }))!
+      expect(result.months).toBeGreaterThan(60)
+      expect(result.verdictSub).toContain('a 4-month cushion of £4,000')
+    })
+
+    it('drops the milestone once savings are within a month of the fund', () => {
+      // £11,000 of a £12,000 fund: the next whole month would be the fund itself.
+      const result = deriveResult(slowCushion({ coverMonths: 12, rate: 1, savings: '11000' }))!
+      expect(result.months).toBe(100)
+      expect(result.verdictSub).toBe(
+        'At this rate your 12-month cushion is a way off — saving a bigger share each month gets you there sooner.',
+      )
+    })
+
+    it('still starts a 12-month fund with £0 set aside at a 1-month cushion', () => {
+      // £50/month towards £12,000: 240 months.
+      const result = deriveResult(slowCushion({ coverMonths: 12, rate: 5 }))!
+      expect(result.months).toBe(240)
+      expect(result.verdictSub).toBe(
+        'The full 12-month fund is a way off — start with a 1-month cushion of £1,000 as your first milestone.',
+      )
+    })
+
+    it.each([
+      ['£0 set aside', '0', 'Set aside whatever you can each month — even £1,999 (a 1-month cushion) is a solid first milestone.'],
+      [
+        '£3,000 set aside',
+        '3000',
+        'Set aside whatever you can each month — even topping up to £3,998 (a 2-month cushion) is a solid next milestone.',
+      ],
+      [
+        'within a month of the fund',
+        '21989',
+        'At this rate your 12-month cushion is out of reach — saving a bigger share each month is what gets you there.',
+      ],
+    ])('applies the same rule on a never-reachable fund (%s)', (_label, savings, expected) => {
+      // £1 spare at 1% is a penny a month towards a £23,988 fund.
+      const result = deriveResult(slowCushion({ housing: '1999', coverMonths: 12, rate: 1, savings }))!
+      expect(result.isFeasible).toBe(false)
+      expect(result.verdictSub).toBe(expected)
+    })
+
+    it('tells a fixed-amount saver to save more, not a bigger share', () => {
+      const result = deriveResult(slowCushion({ coverMonths: 1, rateMode: 'amount', monthlyAmount: '10' }))!
+      expect(result.months).toBe(100)
+      expect(result.verdictSub).toBe('At this rate your 1-month cushion is a way off — saving more each month gets you there sooner.')
+    })
+
+    it('keeps the £0-spare-cash wording ahead of the milestone (#356)', () => {
+      const result = deriveResult(slowCushion({ housing: '2000', coverMonths: 1, savings: '500' }))!
+      expect(result.verdictSub).toContain("there's nothing left to save from")
+    })
+
+    it('leaves the verdict, headline and projection as they were', () => {
+      const result = deriveResult(slowCushion({ coverMonths: 1, rate: 1 }))!
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictText).toBe('This one will take time.')
+      expect(result.headline).toBe('100\u00a0months\u00a0— November\u00a02034')
+      expect(result.projection).not.toBeNull()
+    })
+
+    it.each([
+      [1, '0'],
+      [1, '999.99'],
+      [12, '0'],
+      [12, '3000'],
+      [12, '11000'],
+      [12, '11999.99'],
+    ])('never writes NaN, Infinity or a negative figure (coverMonths %i, £%s set aside)', (coverMonths, savings) => {
+      for (const housing of ['1000', '1999']) {
+        const result = deriveResult(slowCushion({ housing, coverMonths, rate: 1, savings }))!
+        const copy = [result.headline, result.subheadline, result.verdictText, result.verdictSub].join(' ')
+        expect(copy).not.toMatch(/NaN|Infinity|£-|-£/)
+      }
+    })
   })
 })

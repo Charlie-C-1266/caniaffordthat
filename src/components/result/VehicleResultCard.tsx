@@ -7,7 +7,7 @@ import { TotalRow } from '../TotalRow'
 import { ResultActions } from './ResultActions'
 import { TextLink } from '../TextLink'
 import { useCalculator } from '../../state/calculatorContext'
-import { fmt } from '../../lib/calculations'
+import { fmt, fmtPenceIfAny } from '../../lib/calculations'
 import { accentColorFor, resultAccents } from '../../lib/mode'
 import { currentPayOf } from '../../lib/reverse'
 import { payProfileOf } from '../../lib/payProfile'
@@ -25,13 +25,23 @@ interface VehicleResultCardProps {
  * tax), the shape of the deal itself (deposit, amount financed, any balloon,
  * total payable), and the caveats — including the depreciation-curve caveat
  * whenever the balloon is our estimate rather than a lender's quote.
+ *
+ * When nothing is borrowed — cash, or a finance method whose deposit /
+ * part-exchange covers the price — there's no agreement to show, so the deal
+ * box ends at what's due upfront instead (#350). Those figures keep their
+ * pence when there are any, so a few pence still owed never reads as £0 (#373).
  */
 export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardProps) {
   const { state } = useCalculator()
   const accent = accentColorFor(state.mode)
   const { eyebrow: eyebrowColor, chart: currentBarColor } = resultAccents(result.isAffordable, accent)
   const carLabel = state.itemName || 'Vehicle'
-  const isCash = result.method === 'cash'
+  // A finance method with nothing to borrow has no payment, term, APR or
+  // final payment to show, so it takes the cash layout (#350).
+  const nothingFinanced = result.method === 'cash' || result.principal === 0
+  // Pence only on the layout without an agreement: the finance figures keep
+  // whole pounds.
+  const money = nothingFinanced ? fmtPenceIfAny : fmt
 
   return (
     <ResultCard result={result} eyebrowColor={eyebrowColor}>
@@ -45,7 +55,9 @@ export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardPr
       />
 
       <BreakdownBox heading="Monthly costs">
-        {!isCash && <BreakdownRow label={financeRowLabel(result.method).toUpperCase()} value={fmt(result.financeMonthly)} kind="figure" />}
+        {!nothingFinanced && (
+          <BreakdownRow label={financeRowLabel(result.method).toUpperCase()} value={fmt(result.financeMonthly)} kind="figure" />
+        )}
         <BreakdownRow label="FUEL" value={fmt(result.running.fuel)} kind="figure" />
         <BreakdownRow label="MAINTENANCE" value={fmt(result.running.maintenance)} kind="figure" />
         <BreakdownRow label="INSURANCE" value={fmt(result.running.insurance)} kind="figure" />
@@ -56,10 +68,13 @@ export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardPr
       </BreakdownBox>
 
       <BreakdownBox heading="The deal">
-        <BreakdownRow label="CAR" value={`${carLabel} — ${fmt(result.price)}`} kind="text" />
-        <BreakdownRow label="DEPOSIT / PART-EX" value={fmt(result.deposit)} kind="figure" />
-        {isCash ? (
-          <TotalRow label="DUE UPFRONT" value={fmt(result.upfront)} kind="figure" />
+        <BreakdownRow label="CAR" value={`${carLabel} — ${money(result.price)}`} kind="text" />
+        <BreakdownRow label="DEPOSIT / PART-EX" value={money(result.deposit)} kind="figure" />
+        {nothingFinanced ? (
+          // `principal` is what's left after the deposit / part-exchange: the
+          // cash handed over on the day, and £0 for a covered finance deal
+          // (whose `upfront` is the deposit itself, already shown above).
+          <TotalRow label="DUE UPFRONT" value={money(result.principal)} kind="figure" />
         ) : (
           <>
             <BreakdownRow label="AMOUNT FINANCED" value={fmt(result.principal)} kind="figure" />

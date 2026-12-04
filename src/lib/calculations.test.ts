@@ -90,6 +90,14 @@ describe('fmtPenceIfAny', () => {
   })
 })
 
+/** The balance after `months` contributions, compounding monthly — the same steps monthsToSave takes. */
+function balanceAfter(months: number, contribution: number, annualRatePct: number): number {
+  const i = annualRatePct / 100 / 12
+  let bal = 0
+  for (let k = 0; k < months; k++) bal = bal * (1 + i) + contribution
+  return bal
+}
+
 describe('monthsToSave', () => {
   it('is 0 when there is nothing to save for', () => {
     expect(monthsToSave(0, 100, 0)).toBe(0)
@@ -114,6 +122,27 @@ describe('monthsToSave', () => {
 
   it('caps out at "never" (Infinity) beyond 600 months', () => {
     expect(monthsToSave(1_000_000_000, 1, 0)).toBe(Infinity)
+  })
+
+  it('is 1 when a single contribution meets the target outright', () => {
+    expect(monthsToSave(100, 100, 0)).toBe(1)
+    expect(monthsToSave(100, 250, 5)).toBe(1)
+  })
+
+  it('counts a plan that finishes in exactly month 600, and only a later one as never (#381)', () => {
+    expect(monthsToSave(599, 1, 0)).toBe(599)
+    expect(monthsToSave(600, 1, 0)).toBe(600)
+    expect(monthsToSave(601, 1, 0)).toBe(Infinity)
+  })
+
+  it('holds the 600-month boundary with interest too (#381)', () => {
+    // The balance after exactly 600 months of £10 at 3% APR, built the same
+    // way monthsToSave builds it, so the comparison is exact rather than
+    // depending on the annuity formula's rounding.
+    expect(balanceAfter(600, 10, 3)).toBeGreaterThan(6000)
+    expect(monthsToSave(balanceAfter(600, 10, 3), 10, 3)).toBe(600)
+    expect(monthsToSave(balanceAfter(600, 10, 3) + 0.01, 10, 3)).toBe(Infinity)
+    expect(monthsToSave(balanceAfter(599, 10, 3), 10, 3)).toBe(599)
   })
 })
 

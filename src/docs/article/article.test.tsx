@@ -16,6 +16,7 @@ import { MethodologySources } from './MethodologySources'
 import { ModelLimitations } from './ModelLimitations'
 import { CONTACT_EMAIL } from '../../lib/contact'
 import { installResizeObserver, observedElementCount, resizeObserved } from '../../test/resizeObserver'
+import { newTabName } from '../../test/newTabName'
 
 afterEach(cleanup)
 
@@ -57,7 +58,7 @@ describe('ExternalLink', () => {
     // window.opener handle back to ours — the reason this component exists
     // rather than every page hand-writing its own anchor.
     render(<ExternalLink href="https://www.gov.uk/income-tax-rates">Income Tax rates</ExternalLink>)
-    const link = screen.getByRole('link', { name: 'Income Tax rates' })
+    const link = screen.getByRole('link', { name: newTabName('Income Tax rates') })
     expect(link).toHaveProperty('href', 'https://www.gov.uk/income-tax-rates')
     expect(link.getAttribute('target')).toBe('_blank')
     expect(link.getAttribute('rel')).toContain('noopener')
@@ -332,7 +333,7 @@ describe('MethodologySources', () => {
     expect(screen.getByRole('heading', { name: 'Sources' })).toBeTruthy()
     expect(screen.getByText('The official rates everything above is built on:')).toBeTruthy()
     for (const { label, url } of SOURCES) {
-      const link = screen.getByRole('link', { name: label })
+      const link = screen.getByRole('link', { name: newTabName(label) })
       expect(link.getAttribute('href')).toBe(url)
       expect(link.getAttribute('target')).toBe('_blank')
     }
@@ -347,7 +348,7 @@ describe('MethodologySources', () => {
 
   it('addresses the corrections email with the subject it was given', () => {
     render(<MethodologySources intro="Sources:" sources={SOURCES} emailSubject="Vehicle methodology" />)
-    const href = screen.getByRole('link', { name: CONTACT_EMAIL }).getAttribute('href') ?? ''
+    const href = screen.getByRole('link', { name: newTabName(CONTACT_EMAIL) }).getAttribute('href') ?? ''
     expect(href.startsWith(`mailto:${CONTACT_EMAIL}`)).toBe(true)
     expect(decodeURIComponent(href)).toContain('Vehicle methodology')
   })

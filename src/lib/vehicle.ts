@@ -1,4 +1,4 @@
-import { fmt, num, paymentForFinance } from './calculations'
+import { fmt, fmtPenceIfAny, num, paymentForFinance } from './calculations'
 import { committedOutgoingsOf, regularSavingOf, spareCashOf } from './budget'
 import { commitmentFitSub, withinReachVerdict } from './resultCopy'
 import { financeProjection, type Projection } from './projection'
@@ -206,7 +206,7 @@ export interface VehicleResult {
   principal: number
   /** £/month on the finance agreement; 0 for cash. */
   financeMonthly: number
-  /** PCP only: the balloon used in the maths (clamped to the principal). */
+  /** PCP only: the balloon used in the maths (clamped to the principal). `null` when nothing is financed — there's no final payment to make. */
   balloon: number | null
   /** True when the balloon came from the depreciation estimate rather than a quote. */
   balloonIsEstimate: boolean
@@ -241,6 +241,12 @@ export interface VehicleResult {
   /** Caveats worth the user's attention, rendered under the breakdown. */
   notes: string[]
 }
+
+/** The depreciation curve's shape in words, as quoted in the balloon-estimate notes. */
+const CURVE_SUMMARY = 'cars typically lose around a quarter of their value in year one, then 15–20% a year'
+
+/** Closes the capped-estimate note with the same not-a-quote caveat the plain estimate note gives. */
+const ESTIMATE_CAVEAT = `The curve is generic (${CURVE_SUMMARY}) and this isn't a quote — your lender's guaranteed figure (GMFV) will differ.`
 
 /** Copy fragments per finance method, so the result reads like the agreement the user actually picked. */
 const METHOD_LABELS: Record<VehicleFinanceMethod, string> = {
@@ -282,7 +288,11 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
   let balloon: number | null = null
   let balloonIsEstimate = false
   let totalPayable = price
-  if (method === 'pcp') {
+  // A deposit / part-exchange at or above the price leaves nothing to borrow,
+  // so there's no agreement to describe — no payment, no final payment and no
+  // cap on one (#350). Only the running costs are left to judge.
+  const nothingFinanced = method !== 'cash' && principal === 0
+  if (method === 'pcp' && !nothingFinanced) {
     balloonIsEstimate = state.balloonMode === 'estimate'
     const rawBalloon = balloonIsEstimate
       ? estimateBalloon({
@@ -294,7 +304,19 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
         })
       : num(state.balloonAmount)
     if (rawBalloon > principal) {
-      notes.push(`A final payment can't exceed the amount financed — we've capped it at ${fmt(principal)}.`)
+      // An estimate the user never typed reads oddly as "can't exceed", and
+      // the plain estimate note would quote the cap as the curve's own figure
+      // (#383) — so an over-large estimate gets one note of its own, giving
+      // both figures.
+      notes.push(
+        balloonIsEstimate
+          ? `Our depreciation-curve estimate of the final payment is ${fmt(rawBalloon)}, more than the ${fmtPenceIfAny(principal)} you're financing, so we've capped it at ${fmtPenceIfAny(principal)}. ${ESTIMATE_CAVEAT}`
+          : `A final payment can't exceed the amount financed — we've capped it at ${fmtPenceIfAny(principal)}.`,
+      )
+    } else if (balloonIsEstimate) {
+      notes.push(
+        `The ${fmt(rawBalloon)} final payment is our estimate from a generic depreciation curve (${CURVE_SUMMARY}), not a quote — your lender's guaranteed figure (GMFV) will differ.`,
+      )
     }
     balloon = Math.min(principal, Math.max(0, rawBalloon))
     financeMonthly = pcpPayment(principal, balloon, termMonths, aprPct)
@@ -318,19 +340,27 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
   // --- Copy ---
   const runningLine = `${fmt(running.total)}/month to run (fuel, maintenance, insurance and tax)`
   let subheadline: string
-  switch (method) {
+  switch (nothingFinanced ? 'none' : method) {
+    case 'none':
+      // Matches the cash covered-outright wording (#367): "£0/month on hire
+      // purchase" described a deal that doesn't exist (#350).
+      subheadline = `Your ${fmtPenceIfAny(deposit)} deposit / part-exchange covers the whole price, so there's nothing to finance. Then ${runningLine}.`
+      break
     case 'cash':
       // `deposit` is clamped to the price, so savings at or above it leave
       // nothing upfront. "£0 upfront after your £10,000 deposit" read as a
       // payment that isn't being made (#353), so say what actually happened.
       // `upfront === 0` implies `deposit > 0`, since a result needs a price
       // above zero to exist at all.
+      // The figures keep their pence when there are any, so 40p still owed
+      // never reads as £0 and the deposit plus what's left adds up to the
+      // price (#373). Whole pounds read exactly as `fmt` would give them.
       subheadline =
         upfront === 0
-          ? `Your ${fmt(deposit)} deposit / part-exchange covers the whole price, so there's nothing left to pay upfront. Then ${runningLine}.`
+          ? `Your ${fmtPenceIfAny(deposit)} deposit / part-exchange covers the whole price, so there's nothing left to pay upfront. Then ${runningLine}.`
           : deposit > 0
-            ? `${fmt(upfront)} upfront after your ${fmt(deposit)} deposit / part-exchange, then ${runningLine}.`
-            : `${fmt(upfront)} upfront, then ${runningLine}.`
+            ? `${fmtPenceIfAny(upfront)} upfront after your ${fmtPenceIfAny(deposit)} deposit / part-exchange, then ${runningLine}.`
+            : `${fmtPenceIfAny(upfront)} upfront, then ${runningLine}.`
       break
     case 'pcp': {
       // A zero balloon (a "quote" left blank) would read absurdly as
@@ -348,11 +378,6 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
   }
 
   const supplementApplies = running.supplementMonthly > 0
-  if (balloonIsEstimate && balloon !== null) {
-    notes.push(
-      `The ${fmt(balloon)} final payment is our estimate from a generic depreciation curve (cars typically lose around a quarter of their value in year one, then 15–20% a year), not a quote — your lender's guaranteed figure (GMFV) will differ.`,
-    )
-  }
   if (supplementApplies) {
     notes.push(
       `Road tax includes the ${fmt(EXPENSIVE_CAR_SUPPLEMENT_ANNUAL)}/year supplement for brand-new cars with a list price over ${fmt(EXPENSIVE_CAR_PRICE_THRESHOLD)}, charged in years 2–6.`,
@@ -364,7 +389,7 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
     notes.push(
       upfront === 0
         ? "Your savings cover the car outright — just make sure what's left still leaves you an emergency cushion."
-        : `Paying ${fmt(upfront)} upfront is the cheapest way to buy — just make sure it still leaves you an emergency cushion.`,
+        : `Paying ${fmtPenceIfAny(upfront)} upfront is the cheapest way to buy — just make sure it still leaves you an emergency cushion.`,
     )
   }
 

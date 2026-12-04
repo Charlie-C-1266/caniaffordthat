@@ -25,5 +25,7 @@ test.describe('persistent controls', () => {
     const link = page.getByRole('link', { name: 'Our sources' })
     await expect(link).toHaveAttribute('href', '/sources/')
     await expect(link).toHaveAttribute('target', '_blank')
+    // And says so to a screen reader (#379).
+    await expect(link).toHaveAccessibleName('Our sources (opens in a new tab)')
   })
 })

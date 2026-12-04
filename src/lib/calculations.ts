@@ -47,8 +47,10 @@ export function num(v: number | string): number {
 
 /**
  * Months to reach `target` saving `contribution` per month, compounding
- * monthly at `annualRatePct` APR. Returns `Infinity` ("never") past a cap of
- * 600 months, and `0` for an already-met target.
+ * monthly at `annualRatePct` APR. A plan that reaches the target in month 600
+ * or sooner returns that month — month 600 itself included. `Infinity`
+ * ("never") is only for a balance still short of the target after 600 months,
+ * and `0` is for an already-met target.
  */
 export function monthsToSave(target: number, contribution: number, annualRatePct: number): number {
   if (target <= 0) return 0
@@ -60,7 +62,10 @@ export function monthsToSave(target: number, contribution: number, annualRatePct
     n++
     bal = bal * (1 + i) + contribution
   }
-  return n >= 600 ? Infinity : n
+  // Judged on the balance rather than the month count: the loop also stops at
+  // month 600 when that is exactly the month the target is met, and the old
+  // `n >= 600` test reported that plan as never reachable (#381).
+  return bal >= target ? n : Infinity
 }
 
 /**

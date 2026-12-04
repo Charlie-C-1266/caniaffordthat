@@ -7,8 +7,12 @@ import { SALARY_SOURCES, VEHICLE_SOURCES } from '../lib/sources'
 import { fmt } from '../lib/calculations'
 import { CURRENT_TAX_YEAR } from '../lib/taxYears'
 import { installResizeObserver } from '../test/resizeObserver'
+import { newTabName } from '../test/newTabName'
 
 afterEach(cleanup)
+
+/** A rate as the docs pages print it: a whole percentage. */
+const pct = (rate: number) => `${Math.round(rate * 100)}%`
 
 // Every page here renders the docs' scroll containers, which observe their own
 // width to decide whether they currently overflow (#314). jsdom has no
@@ -82,7 +86,7 @@ describe('SalaryMethodologyPage', () => {
   it('cites every salary source, each pointing at that source URL', () => {
     render(<SalaryMethodologyPage />)
     for (const source of SALARY_SOURCES) {
-      expect(screen.getByRole('link', { name: source.label }).getAttribute('href')).toBe(source.url)
+      expect(screen.getByRole('link', { name: newTabName(source.label) }).getAttribute('href')).toBe(source.url)
     }
   })
 
@@ -144,6 +148,27 @@ describe('SalaryMethodologyPage', () => {
     expect(limitations).toBeDefined()
     expect(within(limitations as HTMLElement).getAllByRole('rowheader').length).toBeGreaterThan(0)
   })
+  it('explains when a fixed-amount saving plan gets a salary flip (#392)', () => {
+    render(<SalaryMethodologyPage />)
+    const row = screen.getByRole('rowheader', { name: 'Saving a fixed amount each month' }).closest('tr')
+    const text = row?.textContent ?? ''
+    expect(text).toContain('the required spare cash is that amount')
+    expect(text).toContain('5-year cash-savings horizon')
+    expect(text).toContain('emergency fund')
+    expect(text).not.toContain('nothing to reverse')
+  })
+
+  it('names each National Insurance band and keeps its rate in the Rate column (#393)', () => {
+    render(<SalaryMethodologyPage />)
+    // The label only names the table once it scrolls, so find it by its "On gross pay" column.
+    const table = screen.getByRole('columnheader', { name: 'On gross pay' }).closest('table') as HTMLElement
+    const rows = Array.from(table.querySelectorAll('tbody tr'))
+    const cells = rows.map((tr) => Array.from(tr.children).map((cell) => cell.textContent?.trim()))
+    // The rates are read from the tax year, so a rate change flows through.
+    expect(cells.map(([, rate]) => rate)).toEqual([pct(CURRENT_TAX_YEAR.niBands[1].rate), pct(CURRENT_TAX_YEAR.niBands[2].rate)])
+    expect(cells.map(([band]) => band)).toEqual(['Main rate', 'Additional rate'])
+    for (const [band, rate] of cells) expect(band).not.toBe(rate)
+  })
 })
 
 describe('VehicleMethodologyPage', () => {
@@ -155,7 +180,7 @@ describe('VehicleMethodologyPage', () => {
   it('cites every vehicle source, each pointing at that source URL', () => {
     render(<VehicleMethodologyPage />)
     for (const source of VEHICLE_SOURCES) {
-      expect(screen.getByRole('link', { name: source.label }).getAttribute('href')).toBe(source.url)
+      expect(screen.getByRole('link', { name: newTabName(source.label) }).getAttribute('href')).toBe(source.url)
     }
   })
 
@@ -194,6 +219,15 @@ describe('VehicleMethodologyPage', () => {
     // The page's own tables plus the shared "Model limitations" table.
     expectEveryTableHasRowHeaders(7)
     expect(screen.getAllByRole('rowheader').length).toBeGreaterThan(0)
+  })
+
+  it('describes the bands as shares of take-home, never as spare-cash bands (#393)', () => {
+    const { container } = render(<VehicleMethodologyPage />)
+    const row = screen.getByRole('rowheader', { name: 'No car-specific affordability threshold' }).closest('tr')
+    expect(row?.textContent).toContain(
+      'the same share-of-take-home bands, with the same spare-cash headroom floor, as every other purchase',
+    )
+    expect(container.textContent).not.toMatch(/spare-cash bands/i)
   })
 
   it('makes a non-string first cell a row header', () => {

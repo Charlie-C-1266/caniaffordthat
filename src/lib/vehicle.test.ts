@@ -210,6 +210,25 @@ const coveredOutright = (overrides: Partial<CalculatorState> = {}) =>
     makeCarState({ vehicleMethod: 'cash', itemPrice: '10000', savings: '10000', maintenanceMonthly: '60', ...overrides }),
   )!
 
+/** A displayed £ figure in whole pence, so displayed figures can be added up exactly. */
+const pence = (figure: string) => Math.round(Number(figure.replace(/[£,]/g, '')) * 100)
+
+/** A £10,000 car on finance at 7% APR over 36 months, with £183 a month to run as in the issue. */
+const coveredOnFinance = (overrides: Partial<CalculatorState>) =>
+  deriveVehicleResult(
+    makeCarState({ itemPrice: '10000', term: 36, growth: 7, maintenanceMonthly: '183', balloonAmount: '4000', ...overrides }),
+  )!
+
+/** A PCP at 7% over 36 months on a £20,000 car, with the final payment estimated from the curve. */
+const pcpWithEstimate = (overrides: Partial<CalculatorState>) =>
+  deriveVehicleResult(
+    makeCarState({ vehicleMethod: 'pcp', balloonMode: 'estimate', itemPrice: '20000', term: 36, growth: 7, ...overrides }),
+  )!
+
+/** The plain (uncapped) balloon-estimate note for a given displayed figure. */
+const estimateNote = (figure: string) =>
+  `The ${figure} final payment is our estimate from a generic depreciation curve (cars typically lose around a quarter of their value in year one, then 15–20% a year), not a quote — your lender's guaranteed figure (GMFV) will differ.`
+
 describe('deriveVehicleResult', () => {
   it('returns null until both the price and take-home pay are filled in', () => {
     expect(deriveVehicleResult(makeCarState({ itemPrice: '' }))).toBeNull()
@@ -320,12 +339,135 @@ describe('deriveVehicleResult', () => {
       expect(result.verdictSub).toMatch(/more than your spare cash/i)
     })
 
-    it('leaves the finance methods to #350 — their £0 copy is not this issue', () => {
-      // Pinned so this fix is seen not to have touched them: #350 covers the
-      // PCP/HP/loan side, and its own tests will replace this expectation.
-      const hp = deriveVehicleResult(makeCarState({ vehicleMethod: 'hp', itemPrice: '10000', savings: '15000', term: 36, growth: 7 }))!
-      expect(hp.principal).toBe(0)
-      expect(hp.subheadline).toContain('£0/month on hire purchase')
+    it('keeps the wording with a price in pence, quoting the deposit to the penny (#373)', () => {
+      const result = coveredOutright({ itemPrice: '10000.40', savings: '10000.40' })
+      expect(result.upfront).toBe(0)
+      expect(result.subheadline).toBe(
+        "Your £10,000.40 deposit / part-exchange covers the whole price, so there's nothing left to pay upfront. Then £60/month to run (fuel, maintenance, insurance and tax).",
+      )
+      expect(result.notes).toContain(
+        "Your savings cover the car outright — just make sure what's left still leaves you an emergency cushion.",
+      )
+    })
+  })
+
+  describe('cash, with pence left to pay (#373)', () => {
+    // `fmt` rounds to whole pounds, so under 50p left read as "£0 upfront" —
+    // the #353 copy back again — and 50p read as £1 beside a deposit rounded
+    // up to the full price. The pence are shown now, and the two add up.
+    it.each([
+      ['1p', '9999.99', '£0.01', '£9,999.99'],
+      ['40p', '9999.60', '£0.40', '£9,999.60'],
+      ['49p', '9999.51', '£0.49', '£9,999.51'],
+      ['50p', '9999.50', '£0.50', '£9,999.50'],
+      ['99p', '9999.01', '£0.99', '£9,999.01'],
+      ['£1.50', '9998.50', '£1.50', '£9,998.50'],
+    ])('shows %s left exactly, after the exact deposit', (_label, savings, left, deposit) => {
+      const result = coveredOutright({ savings })
+      const copy = [result.subheadline, ...result.notes].join(' ')
+
+      expect(result.subheadline).toBe(
+        `${left} upfront after your ${deposit} deposit / part-exchange, then £60/month to run (fuel, maintenance, insurance and tax).`,
+      )
+      expect(result.notes).toContain(
+        `Paying ${left} upfront is the cheapest way to buy — just make sure it still leaves you an emergency cushion.`,
+      )
+      expect(copy).not.toContain('£0 upfront')
+      expect(copy).not.toContain('Paying £0 ')
+      // With pence still owed, the deposit doesn't cover the price.
+      expect(copy).not.toMatch(/covers the whole price|cover the car outright/)
+      // Deposit plus what's left is the price, to the penny.
+      expect(pence(deposit) + pence(left)).toBe(1_000_000)
+    })
+
+    it('shows the pence on a car priced under 50p with no deposit', () => {
+      const result = coveredOutright({ itemPrice: '0.40', savings: '0' })
+      expect(result.subheadline).toBe('£0.40 upfront, then £60/month to run (fuel, maintenance, insurance and tax).')
+      expect(result.notes).toContain(
+        'Paying £0.40 upfront is the cheapest way to buy — just make sure it still leaves you an emergency cushion.',
+      )
+    })
+
+    it('changes no figure or verdict, only how the copy prints them', () => {
+      const result = coveredOutright({ savings: '9999.60' })
+      expect(result.deposit).toBe(9999.6)
+      expect(result.upfront).toBeCloseTo(0.4, 9)
+      expect(result.totalPayable).toBe(10000)
+      expect(result.totalMonthly).toBe(60)
+      expect(result.headline).toBe('£60/mo')
+      expect(result.verdictText).toBe("Yes — it's within reach.")
+    })
+  })
+
+  describe('finance, when the deposit / part-exchange covers the whole price (#350)', () => {
+    // `deposit` is clamped to the price, so nothing is borrowed. The copy
+    // still described a deal: "£0/month on hire purchase over 36 months", a
+    // £0 final payment and "we've capped it at £0".
+
+    const methods = [
+      ['PCP with a quoted final payment', { vehicleMethod: 'pcp', balloonMode: 'known' }],
+      ['PCP with an estimated final payment', { vehicleMethod: 'pcp', balloonMode: 'estimate' }],
+      ['hire purchase', { vehicleMethod: 'hp' }],
+      ['a personal loan', { vehicleMethod: 'loan' }],
+    ] as const
+
+    describe.each(methods)('on %s', (_label, method) => {
+      it.each([
+        ['equal to the price', '10000'],
+        ['above the price', '15000'],
+      ])('says the deposit covers it, with no agreement figures, with savings %s', (_savingsLabel, savings) => {
+        const result = coveredOnFinance({ ...method, savings })
+        const copy = [result.subheadline, ...result.notes].join(' ')
+
+        expect(result.subheadline).toBe(
+          "Your £10,000 deposit / part-exchange covers the whole price, so there's nothing to finance. Then £183/month to run (fuel, maintenance, insurance and tax).",
+        )
+        expect(copy).not.toContain('£0/month on')
+        expect(copy).not.toMatch(/capped it at|final payment/)
+        expect(result.notes).toEqual([])
+        expect(result.principal).toBe(0)
+        expect(result.financeMonthly).toBe(0)
+        expect(result.balloon).toBeNull() // no £0 final-payment row
+        expect(result.balloonIsEstimate).toBe(false)
+        expect(result.interestPaid).toBe(0)
+        expect(result.totalMonthly).toBe(183)
+        // Nothing borrowed, so there's no balance to chart.
+        expect(result.projection).toBeNull()
+      })
+    })
+
+    it.each(methods)("keeps today's finance copy on %s when the deposit is £1 below the price", (_label, method) => {
+      const result = coveredOnFinance({ ...method, savings: '9999' })
+      expect(result.principal).toBe(1)
+      expect(result.subheadline).toMatch(
+        /^£\d+\/month on (PCP|hire purchase|a personal loan) over 36 months at 7% APR, plus £183\/month to run/,
+      )
+      expect(result.subheadline).not.toContain('covers the whole price')
+      expect(result.projection).not.toBeNull()
+    })
+
+    it('still judges running costs against spare cash, so nothing financed can still be a No', () => {
+      // £2,000 take-home less £1,900 housing leaves £100 spare; £183/month to
+      // run is past it.
+      const result = coveredOnFinance({ vehicleMethod: 'hp', savings: '15000', housing: '1900' })
+      expect(result.principal).toBe(0)
+      expect(result.spareCash).toBe(100)
+      expect(result.totalMonthly).toBe(183)
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+    })
+
+    it('quotes a deposit in pence to the penny', () => {
+      const result = coveredOnFinance({ vehicleMethod: 'loan', itemPrice: '10000.40', savings: '10000.40' })
+      expect(result.subheadline).toMatch(
+        /^Your £10,000\.40 deposit \/ part-exchange covers the whole price, so there's nothing to finance\./,
+      )
+    })
+
+    it('leaves cash unchanged', () => {
+      expect(coveredOnFinance({ vehicleMethod: 'cash', savings: '15000' }).subheadline).toBe(
+        "Your £10,000 deposit / part-exchange covers the whole price, so there's nothing left to pay upfront. Then £183/month to run (fuel, maintenance, insurance and tax).",
+      )
     })
   })
 
@@ -413,6 +555,59 @@ describe('deriveVehicleResult', () => {
       expect(result.balloon).toBe(6000) // clamped to the £6,000 financed
       expect(result.financeMonthly).toBe(0)
       expect(result.notes.join(' ')).toMatch(/capped it at £6,000/)
+    })
+
+    describe('notes on the final payment (#383)', () => {
+      // A capped estimate used to get two notes: "can't exceed the amount
+      // financed — we've capped it at £5,000" (though nothing was typed), and
+      // "The £5,000 final payment is our estimate" (the curve said £9,925).
+
+      it('gives the estimate note alone when the estimate is below the amount financed', () => {
+        const result = pcpWithEstimate({ savings: '0', vehicleAge: 0 })
+        expect(result.balloon).toBe(9077)
+        expect(result.notes).toEqual([estimateNote('£9,077')])
+      })
+
+      it('gives the estimate note alone, uncapped, when the estimate equals the amount financed', () => {
+        const result = pcpWithEstimate({ savings: String(20000 - 9077), vehicleAge: 0 })
+        expect(result.principal).toBe(9077)
+        expect(result.balloon).toBe(9077)
+        expect(result.notes).toEqual([estimateNote('£9,077')])
+      })
+
+      it('merges a capped estimate into one note giving both the curve figure and the cap', () => {
+        // The issue's repro: a 3-year-old £20,000 car, £15,000 down.
+        const result = pcpWithEstimate({ savings: '15000', vehicleAge: 3 })
+        expect(result.balloon).toBe(5000)
+        expect(result.notes).toEqual([
+          "Our depreciation-curve estimate of the final payment is £9,925, more than the £5,000 you're financing, so we've capped it at £5,000. The curve is generic (cars typically lose around a quarter of their value in year one, then 15–20% a year) and this isn't a quote — your lender's guaranteed figure (GMFV) will differ.",
+        ])
+        expect(result.notes.join(' ')).not.toMatch(/The £5,000 final payment is our estimate|can't exceed/)
+      })
+
+      it('keeps the cap note alone for a typed final payment above the amount financed', () => {
+        const result = deriveVehicleResult(
+          makeCarState({
+            vehicleMethod: 'pcp',
+            balloonMode: 'known',
+            balloonAmount: '9000',
+            itemPrice: '10000',
+            savings: '4000',
+            term: 36,
+          }),
+        )!
+        expect(result.notes).toEqual(["A final payment can't exceed the amount financed — we've capped it at £6,000."])
+      })
+
+      it.each([
+        ['zero', '0'],
+        ['negative', '-500'],
+      ])('gives no final-payment note, and no final-payment sentence, for a %s typed amount', (_label, balloonAmount) => {
+        const result = deriveVehicleResult(makeCarState({ vehicleMethod: 'pcp', balloonMode: 'known', balloonAmount, term: 36 }))!
+        expect(result.balloon).toBe(0)
+        expect(result.notes).toEqual([])
+        expect(result.subheadline).not.toMatch(/final payment/i)
+      })
     })
 
     it('charts the balance descending to the balloon — the repaid series tops out below the target', () => {
