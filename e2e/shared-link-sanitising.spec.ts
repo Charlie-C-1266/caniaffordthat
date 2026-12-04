@@ -144,6 +144,66 @@ test.describe("a shared link cannot carry a value between a slider's steps", () 
   })
 })
 
+/**
+ * Every text element inside the result panel that sticks out past the
+ * viewport's right edge (#354). Scoped to `result-panel` on purpose: the goal
+ * carousel parks its off-screen cards past that edge by design, so a
+ * whole-page sweep would flag them.
+ */
+async function overflowingResultText(page: Page) {
+  const width = page.viewportSize()!.width
+  return page
+    .getByTestId('result-panel')
+    .locator('*')
+    .evaluateAll(
+      (nodes, limit) =>
+        nodes
+          .filter((node) => node.textContent?.trim())
+          .map((node) => ({ right: Math.round(node.getBoundingClientRect().right), text: node.textContent!.trim().slice(0, 40) }))
+          .filter((box) => box.right > limit + 1),
+      width,
+    )
+}
+
+// #354: money fields had no upper bound, so `?itemPrice=1e308` wrote 300-digit
+// figures that ran ~2,800px off the result card on a phone. The page doesn't
+// scroll sideways, so they were simply cut off mid-number.
+test.describe('a shared link cannot carry a figure too large for the card', () => {
+  test.use({ viewport: { width: 375, height: 800 } })
+
+  test('the repro link shows an empty price, not a 300-digit one', async ({ page }) => {
+    // 1e308 is now refused, so the price falls back to its blank default —
+    // exactly as `1e999` already did. With no price there is no result to
+    // reach, which is the existing behaviour for every rejected figure.
+    await page.goto('/?goalId=holiday&mode=save&saveFlavor=duration&itemPrice=1e308&takeHome=2500&rate=50')
+    await page.getByRole('button', { name: 'Details', exact: true }).click()
+
+    await expect(priceInput(page)).toHaveValue('')
+    await expect(takeHomeInput(page)).toHaveValue('2500')
+
+    const body = await page.locator('body').innerText()
+    expect(body, 'no duodecillion figure anywhere').not.toMatch(/[\d,]{20,}/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  })
+
+  test('a figure at the cap is honoured and still fits the result card', async ({ page }) => {
+    // The guard against an over-tight bound, and the real test of the layout:
+    // £1bn is the largest figure the inputs now hold, so it must round-trip
+    // and the result card has to cope with it end to end.
+    await page.goto('/?goalId=holiday&mode=save&saveFlavor=duration&itemPrice=1000000000&takeHome=2500&rate=50')
+    await page.getByRole('button', { name: 'Details', exact: true }).click()
+    await expect(priceInput(page)).toHaveValue('1000000000')
+
+    await page.getByRole('button', { name: 'Result', exact: true }).click()
+    await page.getByText('Copy result link').waitFor()
+
+    await expect(page.getByText(/£1,000,000,000/).first()).toBeVisible()
+    const overflowing = await overflowingResultText(page)
+    expect(overflowing, `result text past the right edge: ${JSON.stringify(overflowing)}`).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  })
+})
+
 // #337: `Number('')` is 0, not NaN, so a blank numeric param used to be read
 // as a real zero and clamped *up* to the slider's minimum — a truncated link
 // quietly became a 1-month cushion, a 1% saving rate or a 1-month term. The
