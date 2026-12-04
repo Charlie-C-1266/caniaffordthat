@@ -45,31 +45,39 @@ export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardPr
       />
 
       <BreakdownBox heading="Monthly costs">
-        {!isCash && <BreakdownRow label={financeRowLabel(result.method).toUpperCase()} value={fmt(result.financeMonthly)} />}
-        <BreakdownRow label="FUEL" value={fmt(result.running.fuel)} />
-        <BreakdownRow label="MAINTENANCE" value={fmt(result.running.maintenance)} />
-        <BreakdownRow label="INSURANCE" value={fmt(result.running.insurance)} />
-        <BreakdownRow label="ROAD TAX" value={fmt(result.running.tax)} />
-        <TotalRow label="TOTAL / MONTH" value={fmt(result.totalMonthly)} />
-        {result.regularSaving > 0 && <BreakdownRow label="REGULAR SAVING" value={fmt(result.regularSaving)} />}
-        <BreakdownRow label="YOUR SPARE CASH" value={fmt(result.spareCash)} />
+        {!isCash && <BreakdownRow label={financeRowLabel(result.method).toUpperCase()} value={fmt(result.financeMonthly)} kind="figure" />}
+        <BreakdownRow label="FUEL" value={fmt(result.running.fuel)} kind="figure" />
+        <BreakdownRow label="MAINTENANCE" value={fmt(result.running.maintenance)} kind="figure" />
+        <BreakdownRow label="INSURANCE" value={fmt(result.running.insurance)} kind="figure" />
+        <BreakdownRow label="ROAD TAX" value={fmt(result.running.tax)} kind="figure" />
+        <TotalRow label="TOTAL / MONTH" value={fmt(result.totalMonthly)} kind="figure" />
+        {result.regularSaving > 0 && <BreakdownRow label="REGULAR SAVING" value={fmt(result.regularSaving)} kind="figure" />}
+        <BreakdownRow label="YOUR SPARE CASH" value={fmt(result.spareCash)} kind="figure" />
       </BreakdownBox>
 
       <BreakdownBox heading="The deal">
-        <BreakdownRow label="CAR" value={`${carLabel} — ${fmt(result.price)}`} wrapValue />
-        <BreakdownRow label="DEPOSIT / PART-EX" value={fmt(result.deposit)} />
+        <BreakdownRow label="CAR" value={`${carLabel} — ${fmt(result.price)}`} kind="text" />
+        <BreakdownRow label="DEPOSIT / PART-EX" value={fmt(result.deposit)} kind="figure" />
         {isCash ? (
-          <TotalRow label="DUE UPFRONT" value={fmt(result.upfront)} />
+          <TotalRow label="DUE UPFRONT" value={fmt(result.upfront)} kind="figure" />
         ) : (
           <>
-            <BreakdownRow label="AMOUNT FINANCED" value={fmt(result.principal)} />
-            <BreakdownRow label="TERM" value={`${result.termMonths} months`} />
-            <BreakdownRow label="APR" value={`${result.aprPct}%`} />
+            <BreakdownRow label="AMOUNT FINANCED" value={fmt(result.principal)} kind="figure" />
+            <BreakdownRow label="TERM" value={`${result.termMonths} months`} kind="figure" />
+            <BreakdownRow label="APR" value={`${result.aprPct}%`} kind="figure" />
             {result.balloon !== null && (
-              <BreakdownRow label={result.balloonIsEstimate ? 'FINAL PAYMENT (EST.)' : 'FINAL PAYMENT'} value={fmt(result.balloon)} />
+              <BreakdownRow
+                label={result.balloonIsEstimate ? 'FINAL PAYMENT (EST.)' : 'FINAL PAYMENT'}
+                value={fmt(result.balloon)}
+                kind="figure"
+              />
             )}
-            <BreakdownRow label="TOTAL INTEREST" value={fmt(result.interestPaid)} />
-            <TotalRow label={result.method === 'pcp' ? 'TOTAL IF YOU KEEP IT' : 'TOTAL PAYABLE'} value={fmt(result.totalPayable)} />
+            <BreakdownRow label="TOTAL INTEREST" value={fmt(result.interestPaid)} kind="figure" />
+            <TotalRow
+              label={result.method === 'pcp' ? 'TOTAL IF YOU KEEP IT' : 'TOTAL PAYABLE'}
+              value={fmt(result.totalPayable)}
+              kind="figure"
+            />
           </>
         )}
       </BreakdownBox>

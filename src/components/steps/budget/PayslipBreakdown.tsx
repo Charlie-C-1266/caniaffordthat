@@ -54,11 +54,11 @@ export function PayslipBreakdown({ grossAnnual, profile }: PayslipBreakdownProps
   return (
     <div style={{ marginTop: 12 }}>
       <BreakdownBox heading="Each month">
-        <BreakdownRow label="SALARY" value={fromPence(payslip.gross)} />
+        <BreakdownRow label="SALARY" value={fromPence(payslip.gross)} kind="figure" />
         {PAYSLIP_DEDUCTIONS.filter((key) => payslip[key] > 0).map((key) => (
-          <BreakdownRow key={key} label={DEDUCTION_LABELS[key]} value={`${MINUS}${fromPence(payslip[key])}`} />
+          <BreakdownRow key={key} label={DEDUCTION_LABELS[key]} value={`${MINUS}${fromPence(payslip[key])}`} kind="figure" />
         ))}
-        <TotalRow label="TAKE-HOME" value={fromPence(payslip.takeHome)} />
+        <TotalRow label="TAKE-HOME" value={fromPence(payslip.takeHome)} kind="figure" />
       </BreakdownBox>
       {breakdown.intoPension > 0 && (
         <div style={{ ...helper, color: 'var(--text-tertiary)', marginBottom: 6 }}>

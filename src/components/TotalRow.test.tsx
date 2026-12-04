@@ -13,36 +13,36 @@ describe('TotalRow', () => {
   afterEach(cleanup)
 
   it('renders exactly what BreakdownRow renders with total set', () => {
-    const total = render(<TotalRow label="TOTAL / MONTH" value="£389" />).container.innerHTML
-    const row = render(<BreakdownRow label="TOTAL / MONTH" value="£389" total />).container.innerHTML
+    const total = render(<TotalRow label="TOTAL / MONTH" value="£389" kind="figure" />).container.innerHTML
+    const row = render(<BreakdownRow label="TOTAL / MONTH" value="£389" kind="figure" total />).container.innerHTML
 
     expect(total).toBe(row)
   })
 
   it('carries the rule and padding that mark a bottom line', () => {
-    const row = render(<TotalRow label="DUE UPFRONT" value="£2,500" />).container.firstElementChild as HTMLElement
+    const row = render(<TotalRow label="DUE UPFRONT" value="£2,500" kind="figure" />).container.firstElementChild as HTMLElement
 
     expect(row.style.borderTop).toBe('1px solid var(--tile-border-neutral)')
     expect(row.style.paddingTop).toBe('9px')
   })
 
-  it('passes wrapValue through to BreakdownRow', () => {
+  it('passes a text kind through to BreakdownRow', () => {
     // SalaryFlip's bottom line is the one total whose value is prose rather
     // than a figure ("£1,200 to spare"), so it has to be able to wrap.
-    const wrapping = render(<TotalRow label="YOU CAN COVER IT" value="£1,200 to spare" wrapValue />).container.innerHTML
-    const row = render(<BreakdownRow label="YOU CAN COVER IT" value="£1,200 to spare" total wrapValue />).container.innerHTML
+    const wrapping = render(<TotalRow label="YOU CAN COVER IT" value="£1,200 to spare" kind="text" />).container.innerHTML
+    const row = render(<BreakdownRow label="YOU CAN COVER IT" value="£1,200 to spare" kind="text" total />).container.innerHTML
 
     expect(wrapping).toBe(row)
 
-    const value = render(<TotalRow label="YOU CAN COVER IT" value="£1,200 to spare" wrapValue />).container.querySelectorAll<HTMLElement>(
+    const value = render(<TotalRow label="YOU CAN COVER IT" value="£1,200 to spare" kind="text" />).container.querySelectorAll<HTMLElement>(
       'span',
     )[1]
     expect(value.style.whiteSpace).toBe('')
-    expect(value.style.minWidth).toBe('0px')
+    expect(value.style.overflowWrap).toBe('anywhere')
   })
 
-  it('holds a figure total to one line by default', () => {
-    const value = render(<TotalRow label="TOTAL / MONTH" value="£389" />).container.querySelectorAll<HTMLElement>('span')[1]
+  it('holds a figure total to one line', () => {
+    const value = render(<TotalRow label="TOTAL / MONTH" value="£389" kind="figure" />).container.querySelectorAll<HTMLElement>('span')[1]
 
     expect(value.style.whiteSpace).toBe('nowrap')
     expect(value.style.flexShrink).toBe('0')
@@ -55,7 +55,7 @@ describe('TotalRow', () => {
     ['a long label', 'TOTAL INTEREST OVER A 48-MONTH PCP AGREEMENT', '£3,912.40'],
     ['a negative figure', 'SHORTFALL', '-£1,240'],
   ])('passes %s through unchanged', (_case, label, value) => {
-    const row = render(<TotalRow label={label} value={value} />).container.firstElementChild as HTMLElement
+    const row = render(<TotalRow label={label} value={value} kind="figure" />).container.firstElementChild as HTMLElement
 
     expect(Array.from(row.children).map((span) => span.textContent)).toEqual([label, value])
   })
