@@ -49,6 +49,22 @@ interface CopyContext {
 
 const monthsLabel = (n: number) => `${n} month${n === 1 ? '' : 's'}`
 
+/** A no-break space (U+00A0): joins two words so a line can't break between them. */
+const NBSP = '\u00a0'
+
+/**
+ * The how-long headline, "10 months — September 2027", tied together so it can
+ * only break after the dash (#361). At 320px it used to break wherever it ran
+ * out of room: "3 months — February 2027" took four lines with the "—" alone
+ * on one of them. Now the count, "months" and the dash are one unit and the
+ * month and year another, so it is one line where there is room and two
+ * ("10 months —" / "September 2027") where there isn't — never a dash
+ * starting a line, or sitting on one by itself. ResultHeadline sizes the text
+ * so the longer unit always fits a line.
+ */
+export const durationHeadline = (months: number) =>
+  `${monthsLabel(months).replace(' ', NBSP)}${NBSP}— ${addMonths(months).replace(' ', NBSP)}`
+
 /**
  * A figure a verdict has already decided is positive, written so it can never
  * read as £0.
@@ -191,7 +207,7 @@ function emergencyCopy(c: CopyContext): ResultCopy {
       headline = `${fmt(c.contribution)}/mo`
       subheadline = `To reach your ${c.coverMonths}-month cushion (${fmt(c.grossTarget)}) by ${addMonths(c.months)}, save this much each month — best kept in an easy-access savings account.`
     } else {
-      headline = `${monthsLabel(c.months)} — ${addMonths(c.months)}`
+      headline = durationHeadline(c.months)
       subheadline = `Saving ${fmt(c.contribution)}/month, you'll have your ${c.coverMonths}-month cushion (${fmt(c.grossTarget)}) by then — best kept in an easy-access savings account.`
     }
   }
@@ -318,7 +334,7 @@ function durationCopy(c: CopyContext): ResultCopy {
     // A met target never reaches here (alreadyCoveredCopy answers it), so a
     // feasible plan always has at least one month to name. The timeline is
     // kept even when the saving doesn't fit, so the arithmetic stays visible.
-    headline: c.isFeasible ? `${monthsLabel(c.months)} — ${addMonths(c.months)}` : '',
+    headline: c.isFeasible ? durationHeadline(c.months) : '',
     subheadline: c.isFeasible ? `Saving ${fmt(c.contribution)}/month, you'll reach ${fmt(c.grossTarget)} by then.` : '',
     verdictSub: hasNothingToSaveFrom(c)
       ? noSpareCashCause(c.outgoingsShortfall)
