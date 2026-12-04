@@ -151,7 +151,7 @@ export function SalaryMethodologyPage() {
             ],
             [
               'Saving a fixed amount each month',
-              "There's nothing to reverse — you save the same amount whatever you earn, so the flip panel doesn't appear for this one.",
+              "The amount you chose has to fit your spare cash, so — as with saving to a date — the required spare cash is that amount. If it would take longer than the 5-year cash-savings horizon to reach the goal, no salary shortens that, so the flip panel doesn't appear. Nor does it for an emergency fund saved a fixed amount at a time, which is judged on how long it takes alone.",
             ],
           ]}
         />
@@ -199,13 +199,13 @@ export function SalaryMethodologyPage() {
           head={['Band', 'Rate', 'On gross pay']}
           rows={[
             [
-              pct(NI_MAIN_RATE),
+              'Main rate',
               pct(NI_MAIN_RATE),
               <>
                 {fmt(NI_LOWER)} to {fmt(NI_UPPER)}
               </>,
             ],
-            [pct(NI_UPPER_RATE), pct(NI_UPPER_RATE), <>Over {fmt(NI_UPPER)}</>],
+            ['Additional rate', pct(NI_UPPER_RATE), <>Over {fmt(NI_UPPER)}</>],
           ]}
         />
 
