@@ -69,9 +69,10 @@ const monthsLabel = (n: number) => `${n} month${n === 1 ? '' : 's'}`
  * `commitmentFitSub`, the emergency fund's goal-date shortfall, and the
  * reversible saving the pause hints quote — which `pausingWouldClose` has
  * already established is above zero, and where "paused the £0/month you
- * currently save" would be just as nonsensical.
+ * currently save" would be just as nonsensical. The salary flip's take-home
+ * shortfall uses it too (#358).
  */
-const fmtAtLeastOnePound = (n: number) => fmt(Math.max(1, n))
+export const fmtAtLeastOnePound = (n: number) => fmt(Math.max(1, n))
 
 /** Standard "Yes / No" verdict shared by every non-emergency kind (and the vehicle flow). */
 export const withinReachVerdict = (isAffordable: boolean) => (isAffordable ? "Yes — it's within reach." : "No — that's a stretch.")
