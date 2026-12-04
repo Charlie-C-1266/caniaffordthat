@@ -109,7 +109,9 @@ git push -u origin feature/short-description
 ```
 
 Then open a PR into `dev`. CI (`.github/workflows/ci.yml` — typecheck, lint,
-shellcheck, UK spelling, test, build, e2e) must pass before merging.
+shellcheck, UK spelling, test, build, e2e) must pass before merging. `npm run lint`
+treats any oxlint or ESLint warning as a failure, so fix a warning by
+restructuring the code rather than silencing it with a disable comment.
 
 Dependency and GitHub Actions updates arrive on their own: Dependabot
 (`.github/dependabot.yml`) opens weekly PRs into `dev` for npm, the Dockerfile
