@@ -30,13 +30,19 @@ test.describe('InfoHint mouse click', () => {
     await expect(hint).toHaveAttribute('aria-expanded', 'true')
 
     // The pointer is still resting on the "?": a second click dismisses it
-    // without having to move away.
-    await hint.click()
+    // without having to move away. Pressed with the raw mouse where it already
+    // is, not another hint.click(): that re-runs Playwright's scroll-into-view
+    // and pointer move, which on CI could move the pointer off and back on
+    // between the clicks, making the second click the start of a new visit.
+    await page.mouse.down()
+    await page.mouse.up()
     await expect(page.getByRole('tooltip')).toHaveCount(0)
     await expect(hint).toHaveAttribute('aria-expanded', 'false')
 
-    // And moving away still closes a clicked-open tooltip.
-    await hint.click()
+    // A third click on the same visit reopens it, and moving away still
+    // closes a clicked-open tooltip.
+    await page.mouse.down()
+    await page.mouse.up()
     await expect(page.getByRole('tooltip')).toHaveCount(1)
     await page.mouse.move(5, 5)
     await expect(page.getByRole('tooltip')).toHaveCount(0)
