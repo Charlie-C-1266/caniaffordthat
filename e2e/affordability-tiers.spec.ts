@@ -38,4 +38,20 @@ test.describe('affordability verdict tiers', () => {
     await expect(page.getByText(/more than your spare cash/)).toBeVisible()
     await expect(page.getByTestId('verdict-banner')).toHaveCSS('background-color', NOT_AFFORDABLE_RED)
   })
+
+  test('a shortfall under 50p is still named as a real gap, not £0 (#335)', async ({ page }) => {
+    // The repro link from #335: £6,005 over 12 months is £500.4167/month
+    // against £500.20 spare cash. Both figures round to £500, so the verdict
+    // used to say "No — that's a stretch." above "£500/month is £0 more than
+    // your spare cash".
+    await page.goto('/?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=6005&takeHome=500.20&goalMonths=12&growth=0')
+    await goToResult(page)
+
+    await expect(page.getByText(/No — that's a stretch/)).toBeVisible()
+    await expect(page.getByText('£500/month is £1 more than your spare cash.')).toBeVisible()
+
+    const body = await page.locator('body').innerText()
+    expect(body, 'no £0 gap quoted beside a "No"').not.toContain('£0 more')
+    expect(body).not.toContain('£0/month you')
+  })
 })

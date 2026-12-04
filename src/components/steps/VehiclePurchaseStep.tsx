@@ -119,11 +119,21 @@ export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex
           {method === 'cash' ? (
             <SummaryBox>
               {price > 0 ? (
-                <>
-                  That's <strong style={{ color: 'var(--text-primary)' }}>{fmt(price - deposit)}</strong> on the day
-                  {deposit > 0 && <> after your {fmt(deposit)} deposit / part-exchange</>} — no monthly finance payments. Next up: what it
-                  costs to run.
-                </>
+                price - deposit === 0 ? (
+                  // Savings at or above the price leave nothing to hand over,
+                  // so "That's £0 on the day" named a payment that isn't being
+                  // made (#353). Matches the result's covered-outright wording.
+                  <>
+                    Your <strong style={{ color: 'var(--text-primary)' }}>{fmt(deposit)}</strong> deposit / part-exchange covers the whole
+                    price — nothing to pay on the day, and no monthly finance payments. Next up: what it costs to run.
+                  </>
+                ) : (
+                  <>
+                    That's <strong style={{ color: 'var(--text-primary)' }}>{fmt(price - deposit)}</strong> on the day
+                    {deposit > 0 && <> after your {fmt(deposit)} deposit / part-exchange</>} — no monthly finance payments. Next up: what it
+                    costs to run.
+                  </>
+                )
               ) : (
                 <>Add the car's price in the previous step and we'll show what you'd hand over on the day.</>
               )}

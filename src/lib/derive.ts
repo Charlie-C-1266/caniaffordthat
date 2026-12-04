@@ -59,10 +59,17 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   const goal = goalById(state.goalId)
   const isEmergency = goal?.kind === 'emergency'
   const isFinance = !isEmergency && state.mode === 'monthly'
+  // You cannot finance a cash buffer, so the fund is saving whatever `mode`
+  // says. Reading `state.mode === 'save'` directly left a gap: an emergency
+  // state carrying `mode: 'monthly'` matched no saving branch and fell into
+  // the finance one, which quoted a loan repayment under saving copy (#342).
+  // `hydrateStateFromUrl` no longer lets a link do that, and this makes the
+  // maths safe for any other path that builds state.
+  const isSave = isEmergency || state.mode === 'save'
   // The emergency fund is save-only but honours the same duration/goal-date
   // toggle as other saving goals, so its plan flavour follows saveFlavor too.
-  const isDuration = state.mode === 'save' && state.saveFlavor === 'duration'
-  const isGoal = state.mode === 'save' && state.saveFlavor === 'goal'
+  const isDuration = isSave && state.saveFlavor === 'duration'
+  const isGoal = isSave && state.saveFlavor === 'goal'
 
   const savings = num(state.savings)
   const essentialSpend = monthlyOutgoingsOf(state)
@@ -96,6 +103,12 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     contribution = target === 0 ? 0 : state.rateMode === 'amount' ? num(state.monthlyAmount) : spareCash * (state.rate / 100)
     months = monthsToSave(target, contribution, state.growth)
     isFeasible = months !== Infinity
+    // A share of spare cash can never exceed it, so percent mode always fits
+    // by construction. A typed fixed amount can, and used to be waved through
+    // as affordable while the Plan step's own caption said "That's more than
+    // your £2,000 spare cash a month" (#349) — the same question every other
+    // flow asks of a committed £/month.
+    fits = state.rateMode === 'amount' ? contribution <= spareCash : true
   } else if (isGoal) {
     months = Math.max(1, state.goalMonths)
     contribution = contributionForGoal(target, months, state.growth)
@@ -155,6 +168,11 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     essentialSpend,
     regularSaving,
     takeHome,
+    // The gap spareCashOf floors away, so the copy can name why there is
+    // nothing to save from rather than guessing at the timeline (#356).
+    // Rounded to the penny: the money fields hold pence, and outgoings that
+    // exactly match take-home can otherwise sum to a hair over it.
+    outgoingsShortfall: Math.max(0, Math.round((committedSpend - takeHome) * 100) / 100),
     isFeasible,
     fits,
     isGoal,

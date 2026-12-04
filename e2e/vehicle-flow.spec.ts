@@ -115,6 +115,35 @@ test.describe('vehicle flow', () => {
     await expect(page.getByText('PCP PAYMENT')).toHaveCount(0)
   })
 
+  test('a cash car the deposit covers outright names no £0 payment (#353)', async ({ page }) => {
+    // The repro from #353, through the UI: a part-exchange worth more than the
+    // car. `deposit` is capped at the price, so there is nothing left upfront —
+    // which used to read "£0 upfront after your £10,000 deposit" and "Paying £0
+    // upfront is the cheapest way to buy".
+    await startVehicle(page, { price: '10000', deposit: '15000' })
+    await page.getByRole('button', { name: /^Cash/ }).click()
+
+    // The purchase step's own inline line.
+    await expect(page.getByText(/deposit \/ part-exchange covers the whole price/)).toBeVisible()
+    await expect(page.getByText(/That's .* on the day/)).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Running costs', exact: true }).click()
+    await page.getByLabel('Miles you drive / year').fill('0')
+    await vedInput(page).fill('0')
+
+    await budgetAndResult(page, '2500')
+
+    const body = await page.locator('body').innerText()
+    expect(body, 'no £0 upfront on the page').not.toContain('£0 upfront')
+    expect(body, 'no "Paying £0" note').not.toContain('Paying £0')
+    // Said the other way round, and the cushion warning kept.
+    await expect(page.getByText(/covers the whole price, so there's nothing left to pay upfront/)).toBeVisible()
+    await expect(page.getByText(/Your savings cover the car outright/)).toBeVisible()
+    await expect(page.getByText(/emergency cushion/)).toBeVisible()
+    // The running costs are still quoted and still drive the verdict.
+    await expect(page.getByRole('heading', { name: '£60/mo' })).toBeVisible()
+  })
+
   test('Budget relabels Transport for the vehicle goal so it reads as additive, not double-counted', async ({ page }) => {
     await startVehicle(page, { price: '22000', deposit: '2000' })
     await page.getByRole('button', { name: 'Running costs', exact: true }).click()

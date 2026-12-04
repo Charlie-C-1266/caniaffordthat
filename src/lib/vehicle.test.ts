@@ -204,6 +204,12 @@ describe('vehicleRunningCosts', () => {
   })
 })
 
+/** A £10,000 cash car with a deposit / part-exchange that covers it, and £60 a month to run. */
+const coveredOutright = (overrides: Partial<CalculatorState> = {}) =>
+  deriveVehicleResult(
+    makeCarState({ vehicleMethod: 'cash', itemPrice: '10000', savings: '10000', maintenanceMonthly: '60', ...overrides }),
+  )!
+
 describe('deriveVehicleResult', () => {
   it('returns null until both the price and take-home pay are filled in', () => {
     expect(deriveVehicleResult(makeCarState({ itemPrice: '' }))).toBeNull()
@@ -245,6 +251,81 @@ describe('deriveVehicleResult', () => {
       expect(result.headline).toBe('£60/mo')
       expect(result.headline).not.toBe('You can afford it now')
       expect(result.subheadline).not.toMatch(/already saved/)
+    })
+  })
+
+  describe('cash, when the deposit / part-exchange covers the whole price (#353)', () => {
+    // `deposit` is clamped to the price, so `upfront` (= price - deposit) is
+    // £0. The copy still treated it as a payment: "£0 upfront after your
+    // £10,000 deposit" and "Paying £0 upfront is the cheapest way to buy".
+    it.each([
+      ['equal to the price', '10000'],
+      ['above the price', '15000'],
+    ])('names no £0 payment with savings %s', (_label, savings) => {
+      const result = coveredOutright({ savings })
+      const copy = [result.subheadline, result.verdictText, result.verdictSub, ...result.notes].join(' ')
+
+      expect(result.upfront).toBe(0)
+      expect(copy).not.toContain('£0 upfront')
+      expect(copy).not.toContain('Paying £0')
+      expect(copy).not.toContain("That's £0 on the day")
+      expect(copy).not.toMatch(/NaN|Infinity|£-/)
+    })
+
+    it.each([
+      ['equal to the price', '10000'],
+      ['above the price', '15000'],
+    ])('says the deposit covers the price instead, with savings %s', (_label, savings) => {
+      const result = coveredOutright({ savings })
+      // The capped deposit is quoted, not the raw savings figure.
+      expect(result.subheadline).toBe(
+        "Your £10,000 deposit / part-exchange covers the whole price, so there's nothing left to pay upfront. Then £60/month to run (fuel, maintenance, insurance and tax).",
+      )
+      expect(result.notes).toContain(
+        "Your savings cover the car outright — just make sure what's left still leaves you an emergency cushion.",
+      )
+      // The cushion warning is the point of that note, so it must survive.
+      expect(result.notes.join(' ')).toMatch(/emergency cushion/i)
+    })
+
+    it("keeps today's copy when the deposit is £1 below the price", () => {
+      const result = coveredOutright({ savings: '9999' })
+      expect(result.upfront).toBe(1)
+      expect(result.subheadline).toBe(
+        '£1 upfront after your £9,999 deposit / part-exchange, then £60/month to run (fuel, maintenance, insurance and tax).',
+      )
+      expect(result.notes).toContain(
+        'Paying £1 upfront is the cheapest way to buy — just make sure it still leaves you an emergency cushion.',
+      )
+    })
+
+    it("keeps today's copy with no savings at all", () => {
+      const result = coveredOutright({ savings: '0' })
+      expect(result.upfront).toBe(10000)
+      expect(result.subheadline).toBe('£10,000 upfront, then £60/month to run (fuel, maintenance, insurance and tax).')
+      expect(result.notes).toContain(
+        'Paying £10,000 upfront is the cheapest way to buy — just make sure it still leaves you an emergency cushion.',
+      )
+    })
+
+    it('still judges running costs against spare cash, so a covered car can still be a No', () => {
+      // £2,000 take-home less £1,900 housing leaves £100 spare; £600/month to
+      // run is well past it. The car being paid for changes none of that.
+      const result = coveredOutright({ savings: '15000', housing: '1900', maintenanceMonthly: '600' })
+      expect(result.upfront).toBe(0)
+      expect(result.spareCash).toBe(100)
+      expect(result.totalMonthly).toBe(600)
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.verdictSub).toMatch(/more than your spare cash/i)
+    })
+
+    it('leaves the finance methods to #350 — their £0 copy is not this issue', () => {
+      // Pinned so this fix is seen not to have touched them: #350 covers the
+      // PCP/HP/loan side, and its own tests will replace this expectation.
+      const hp = deriveVehicleResult(makeCarState({ vehicleMethod: 'hp', itemPrice: '10000', savings: '15000', term: 36, growth: 7 }))!
+      expect(hp.principal).toBe(0)
+      expect(hp.subheadline).toContain('£0/month on hire purchase')
     })
   })
 
@@ -385,6 +466,26 @@ describe('deriveVehicleResult', () => {
       // Reverse mode: the take-home the car needs is essentials + its total
       // monthly cost (£1,500 housing + £360).
       expect(result.requiredTakeHomeMonthly).toBeCloseTo(1860, 6)
+    })
+
+    it('never reads a sub-50p shortfall as £0 (#335)', () => {
+      // The vehicle flow shares commitmentFitSub, so the same rounding bug
+      // reached it: £500.20 spare cash against £500.25/month to run is a 5p
+      // gap that used to read "£0 more than your spare cash" beside a "No".
+      const result = deriveVehicleResult(
+        makeCarState({
+          vehicleMethod: 'cash',
+          itemPrice: '10000',
+          takeHome: '1000.20',
+          housing: '500',
+          maintenanceMonthly: '500.25',
+        }),
+      )!
+      expect(result.spareCash).toBeCloseTo(500.2, 6)
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictText).toBe("No — that's a stretch.")
+      expect(result.verdictSub).toBe('£500/month is £1 more than your spare cash.')
+      expect(result.verdictSub).not.toContain('£0 more')
     })
 
     it('says no when the total monthly cost exceeds spare cash', () => {
