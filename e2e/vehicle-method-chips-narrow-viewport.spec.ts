@@ -28,8 +28,13 @@ interface Box {
   right: number
 }
 
-/** The card's box and each chip's, read in one go so a scroll can't land between them. */
-async function measure(page: Page, card: Locator): Promise<{ card: Box; chips: Box[]; pageOverflow: number }> {
+/**
+ * The card's box, the box inside its padding, and each chip's, read in one go
+ * so a scroll can't land between them. Chips are held to the content box: at
+ * 320px the unwrapped row ended inside the card's padding, 16px past where
+ * its content stops, which is what crowded the progress rail.
+ */
+async function measure(page: Page, card: Locator): Promise<{ card: Box; content: Box; chips: Box[]; pageOverflow: number }> {
   const handles = await Promise.all([card, ...METHODS.map((name) => chip(card, name))].map((locator) => locator.elementHandle()))
   return page.evaluate((elements) => {
     const boxes = elements.map((element) => {
@@ -37,8 +42,19 @@ async function measure(page: Page, card: Locator): Promise<{ card: Box; chips: B
       const { top, bottom, left, right } = element.getBoundingClientRect()
       return { top, bottom, left, right }
     })
+    const [cardBox] = boxes
+    const style = getComputedStyle(elements[0] as Element)
+    const inset = (side: 'Top' | 'Bottom' | 'Left' | 'Right') =>
+      parseFloat(style.getPropertyValue(`padding-${side.toLowerCase()}`)) +
+      parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`))
     return {
-      card: boxes[0],
+      card: cardBox,
+      content: {
+        top: cardBox.top + inset('Top'),
+        bottom: cardBox.bottom - inset('Bottom'),
+        left: cardBox.left + inset('Left'),
+        right: cardBox.right - inset('Right'),
+      },
       chips: boxes.slice(1),
       pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
     }
@@ -54,13 +70,13 @@ for (const theme of ['dark', 'light'] as const) {
       test.use({ viewport: { width, height: 900 }, colorScheme: theme })
 
       for (const method of METHODS) {
-        test(`with ${method} chosen, every chip stays inside the card and the page never scrolls sideways`, async ({ page }) => {
+        test(`with ${method} chosen, every chip stays inside the card's content and the page never scrolls sideways`, async ({ page }) => {
           const card = await goToPayingForIt(page)
           await chip(card, method).click()
           await expect(chip(card, method)).toHaveAttribute('aria-pressed', 'true')
-          const { card: cardBox, chips, pageOverflow } = await measure(page, card)
+          const { content, chips, pageOverflow } = await measure(page, card)
           expect(pageOverflow).toBeLessThanOrEqual(0)
-          chips.forEach((box, i) => expect(inside(box, cardBox), `${METHODS[i]} inside the card`).toBe(true))
+          chips.forEach((box, i) => expect(inside(box, content), `${METHODS[i]} inside the card's content box`).toBe(true))
         })
 
         test(`${method} can be chosen from the keyboard, with its focus ring visible and inside the card`, async ({ page }) => {
