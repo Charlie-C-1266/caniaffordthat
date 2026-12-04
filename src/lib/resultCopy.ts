@@ -1,5 +1,6 @@
 import { fmt, addMonths } from './calculations'
 import { AFFORDABILITY_MONTHS_CAP, fitReading, type FitReadingInput } from './affordability'
+import type { RateMode } from '../state/types'
 
 // The words of every standard result: its headline, sub-copy and verdict, per
 // kind of plan, and the shared sentences the vehicle flow reuses. The numbers
@@ -45,9 +46,22 @@ interface CopyContext {
   isGoal: boolean
   coverMonths: number
   growth: number
+  /**
+   * Duration plans only: whether the monthly saving is a share of spare cash
+   * or a fixed £ figure the user typed — so advice to save more names the
+   * thing they can actually change (#382).
+   */
+  rateMode: RateMode
 }
 
 const monthsLabel = (n: number) => `${n} month${n === 1 ? '' : 's'}`
+
+/**
+ * How to tell a duration plan to save faster, in the terms of the control the
+ * user set: a share of spare cash in percent mode, or a plain £ figure in
+ * fixed-amount mode, where there is no share to raise (#382).
+ */
+const savingMoreEachMonth = (rateMode: RateMode) => (rateMode === 'percent' ? 'saving a bigger share each month' : 'saving more each month')
 
 /**
  * A figure a verdict has already decided is positive, written so it can never
@@ -232,11 +246,9 @@ function emergencyCopy(c: CopyContext): ResultCopy {
       ? // The fund's voice, and the cushion kept as something to aim at
         // rather than something to set aside out of money that isn't there.
         `${noSpareCashCause(c.outgoingsShortfall)} A 1-month cushion of ${fmt(c.essentialSpend)} is the first target once there is.`
-      : !c.isFeasible
-        ? `Set aside whatever you can each month — even ${fmt(c.essentialSpend)} (a 1-month cushion) is a solid first milestone.`
-        : c.months > AFFORDABILITY_MONTHS_CAP
-          ? `The full ${c.coverMonths}-month fund is a way off — start with a 1-month cushion of ${fmt(c.essentialSpend)} as your first milestone.`
-          : `Saving ${fmt(c.contribution)}/month, you'll have your cushion by ${addMonths(c.months)}.`
+      : !c.isFeasible || c.months > AFFORDABILITY_MONTHS_CAP
+        ? slowCushionSub(c)
+        : `Saving ${fmt(c.contribution)}/month, you'll have your cushion by ${addMonths(c.months)}.`
   }
 
   return {
@@ -247,6 +259,58 @@ function emergencyCopy(c: CopyContext): ResultCopy {
     verdictText: isAffordable ? 'Yes — you can build this.' : c.isGoal ? 'Not by that date.' : 'This one will take time.',
     resultEyebrow: c.isGoal ? 'Monthly saving needed' : 'Time to build your fund',
   }
+}
+
+/**
+ * Whole months of essential spending the money already set aside covers.
+ *
+ * Worked in pence, so savings that exactly match a number of months land on
+ * it: £3,000.30 against £1,000.10 a month is 3 months, where dividing the
+ * pound figures gives 2.9999999999999996 and would floor to 2.
+ */
+function monthsAlreadyCovered(savings: number, essentialSpend: number): number {
+  return Math.floor(Math.round(savings * 100) / Math.round(essentialSpend * 100))
+}
+
+/**
+ * The emergency fund's next milestone: the first whole month of cover the
+ * user doesn't have yet. `null` when that would be the whole fund or more —
+ * a 1-month fund, or savings already within a month of the goal — because a
+ * milestone that is the goal itself is no milestone at all (#357).
+ */
+function nextCushionMilestone(c: CopyContext): number | null {
+  const months = monthsAlreadyCovered(c.savings, c.essentialSpend) + 1
+  return months < c.coverMonths ? months : null
+}
+
+/**
+ * Sub-copy for a "how long?" emergency fund that is a long way off: over the
+ * 60-month cap, or never reached at all. It offers the next whole month of
+ * cover as a stepping stone — the first month when less than a month is set
+ * aside, otherwise the next one up from what already is — and, where there
+ * is no smaller step left, says plainly how to get there sooner.
+ *
+ * A milestone is quoted as the cushion's total, not the amount still to add,
+ * so it reads the same way as the fund's own "your N-month cushion (£X)".
+ */
+function slowCushionSub(c: CopyContext): string {
+  const milestone = nextCushionMilestone(c)
+  if (milestone === null) {
+    return c.isFeasible
+      ? `At this rate your ${c.coverMonths}-month cushion is a way off — ${savingMoreEachMonth(c.rateMode)} gets you there sooner.`
+      : `At this rate your ${c.coverMonths}-month cushion is out of reach — ${savingMoreEachMonth(c.rateMode)} is what gets you there.`
+  }
+  const amount = fmt(milestone * c.essentialSpend)
+  if (milestone === 1) {
+    return c.isFeasible
+      ? `The full ${c.coverMonths}-month fund is a way off — start with a 1-month cushion of ${amount} as your first milestone.`
+      : `Set aside whatever you can each month — even ${amount} (a 1-month cushion) is a solid first milestone.`
+  }
+  // "Topping up" because the figure is the cushion's total: someone with
+  // £3,000 set aside is £1,000 from a £4,000 milestone, not £4,000 from it.
+  return c.isFeasible
+    ? `The full ${c.coverMonths}-month fund is a way off — topping up to a ${milestone}-month cushion of ${amount} is your next milestone.`
+    : `Set aside whatever you can each month — even topping up to ${amount} (a ${milestone}-month cushion) is a solid next milestone.`
 }
 
 /**
@@ -331,7 +395,7 @@ function durationCopy(c: CopyContext): ResultCopy {
             // doesn't fit — including its pause-your-saving hint.
             fitsVerdictSub(c)
           : c.months > AFFORDABILITY_MONTHS_CAP
-            ? `That's over ${Math.round(AFFORDABILITY_MONTHS_CAP / 12)} years — try saving a bigger share each month.`
+            ? `That's over ${Math.round(AFFORDABILITY_MONTHS_CAP / 12)} years — try ${savingMoreEachMonth(c.rateMode)}.`
             : `Saving ${fmt(c.contribution)}/month gets you there by ${addMonths(c.months)}.`,
     verdictText: withinReachVerdict(isAffordable),
     resultEyebrow: 'Time to save up',
