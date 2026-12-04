@@ -144,32 +144,32 @@ test.describe("a shared link cannot carry a value between a slider's steps", () 
   })
 })
 
+/**
+ * Every text element inside the result panel that sticks out past the
+ * viewport's right edge (#354). Scoped to `result-panel` on purpose: the goal
+ * carousel parks its off-screen cards past that edge by design, so a
+ * whole-page sweep would flag them.
+ */
+async function overflowingResultText(page: Page) {
+  const width = page.viewportSize()!.width
+  return page
+    .getByTestId('result-panel')
+    .locator('*')
+    .evaluateAll(
+      (nodes, limit) =>
+        nodes
+          .filter((node) => node.textContent?.trim())
+          .map((node) => ({ right: Math.round(node.getBoundingClientRect().right), text: node.textContent!.trim().slice(0, 40) }))
+          .filter((box) => box.right > limit + 1),
+      width,
+    )
+}
+
 // #354: money fields had no upper bound, so `?itemPrice=1e308` wrote 300-digit
 // figures that ran ~2,800px off the result card on a phone. The page doesn't
 // scroll sideways, so they were simply cut off mid-number.
 test.describe('a shared link cannot carry a figure too large for the card', () => {
   test.use({ viewport: { width: 375, height: 800 } })
-
-  /**
-   * Every text element inside the result panel that sticks out past the
-   * viewport's right edge. Scoped to `result-panel` on purpose: the goal
-   * carousel parks its off-screen cards past that edge by design, so a
-   * whole-page sweep would flag them.
-   */
-  async function overflowingResultText(page: Page) {
-    const width = page.viewportSize()!.width
-    return page
-      .getByTestId('result-panel')
-      .locator('*')
-      .evaluateAll(
-        (nodes, limit) =>
-          nodes
-            .filter((node) => node.textContent?.trim())
-            .map((node) => ({ right: Math.round(node.getBoundingClientRect().right), text: node.textContent!.trim().slice(0, 40) }))
-            .filter((box) => box.right > limit + 1),
-        width,
-      )
-  }
 
   test('the repro link shows an empty price, not a 300-digit one', async ({ page }) => {
     // 1e308 is now refused, so the price falls back to its blank default —
