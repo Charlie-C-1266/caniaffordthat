@@ -6,6 +6,7 @@ import { Eyebrow } from '../Eyebrow'
 import { FieldLabel } from '../FieldLabel'
 import { FieldGroupHeading } from '../FieldGroupHeading'
 import { LabeledMoneyField } from '../LabeledMoneyField'
+import { MoneyFieldGrid } from '../MoneyFieldGrid'
 import { MoneyInput } from '../MoneyInput'
 import { SegmentedControl, type SegmentedOption } from '../SegmentedControl'
 import { AboutYourPay } from './budget/AboutYourPay'
@@ -112,7 +113,9 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
   const takeHomeMonthly = num(state.takeHome)
   const regularSaving = num(state.savingsMonthly)
   const savingRateCaption =
-    takeHomeMonthly > 0 && regularSaving > 0 ? `That's ${Math.round((regularSaving / takeHomeMonthly) * 100)}% of your take-home pay.` : ''
+    takeHomeMonthly > 0 && regularSaving > 0
+      ? `That's ${Math.round((regularSaving / takeHomeMonthly) * 100)}% of your take-home pay.`
+      : undefined
 
   const { regularSavingHint } = presentation
   const outgoingLabel = (key: OutgoingFieldKey): string => presentation.outgoingOverrides[key]?.label ?? OUTGOING_FIELD_LABELS[key]
@@ -139,23 +142,17 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
   const puttingAwaySection = (
     <div style={{ marginTop: outgoings.length > 0 ? 26 : 0 }}>
       <FieldGroupHeading>Money you&rsquo;re already putting away</FieldGroupHeading>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 18px' }}>
-        <div>
-          <LabeledMoneyField
-            label={REGULAR_SAVING_LABEL}
-            hint={regularSavingHint}
-            value={state.savingsMonthly}
-            onChange={(value) => setField('savingsMonthly', value)}
-            onKeyDown={handleEnterAdvance}
-          />
-          {savingRateCaption && (
-            <div style={{ marginTop: 8, fontSize: 'var(--fs-helper)', color: 'var(--text-tertiary-dim)', fontWeight: 600 }}>
-              {savingRateCaption}
-            </div>
-          )}
-        </div>
+      <MoneyFieldGrid rowGap={16}>
+        <LabeledMoneyField
+          label={REGULAR_SAVING_LABEL}
+          hint={regularSavingHint}
+          caption={savingRateCaption}
+          value={state.savingsMonthly}
+          onChange={(value) => setField('savingsMonthly', value)}
+          onKeyDown={handleEnterAdvance}
+        />
         {savingsField}
-      </div>
+      </MoneyFieldGrid>
     </div>
   )
 
@@ -202,6 +199,7 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
                   value={state.grossSalary}
                   onChange={handleSalaryChange}
                   onKeyDown={handleEnterAdvance}
+                  focusRing
                   accentColor={accent}
                   fontSize="var(--fs-price-md)"
                   prefixFontSize="var(--fs-prefix-md)"
@@ -240,6 +238,7 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
                 value={state.takeHome}
                 onChange={(value) => setField('takeHome', value)}
                 onKeyDown={handleEnterAdvance}
+                focusRing
                 accentColor={accent}
                 fontSize="var(--fs-price-md)"
                 prefixFontSize="var(--fs-prefix-md)"
@@ -257,7 +256,7 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
           {outgoings.length > 0 && (
             <>
               <FieldGroupHeading>Monthly outgoings (defaulted to £0 — adjust what applies to you)</FieldGroupHeading>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 18px' }}>
+              <MoneyFieldGrid rowGap={16}>
                 {outgoings.map((key) => (
                   <LabeledMoneyField
                     key={key}
@@ -268,7 +267,7 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
                     onKeyDown={handleEnterAdvance}
                   />
                 ))}
-              </div>
+              </MoneyFieldGrid>
             </>
           )}
           {puttingAwaySection}

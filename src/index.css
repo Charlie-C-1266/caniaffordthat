@@ -226,9 +226,13 @@ body {
  * `--focus-ring` follows the theme's primary text, which contrasts every
  * page and card background in both themes.
  *
- * The money, underline, unit and month-year inputs set `outline: none`
- * inline, which beats this rule, so they show no ring: their focus cue is
- * the underline's colour change and the caret.
+ * The small money, underline, unit and month-year inputs set
+ * `outline: none` inline, which beats this rule, so they show no ring: their
+ * focus cue is the underline darkening from its muted idle colour, and the
+ * caret. The headline price, salary and take-home inputs keep the accent
+ * underline whether focused or not, so they take this ring instead
+ * (MoneyInput's `focusRing`, #387); it contrasts the tile behind it, and so
+ * the input's own unfocused look, by at least 3:1 in both themes.
  *
  * `:focus-visible` keeps it to keyboard use, not mouse clicks.
  */

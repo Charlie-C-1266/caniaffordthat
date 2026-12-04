@@ -10,7 +10,7 @@ import { SegmentedControl, type SegmentedOption } from '../SegmentedControl'
 import { SliderField } from '../SliderField'
 import { SummaryBox } from '../SummaryBox'
 import { MethodChip } from './vehiclePurchase/MethodChip'
-import { METHOD_OPTIONS } from './vehiclePurchase/methodOptions'
+import { METHOD_CHIP_PAIRS, METHOD_OPTIONS } from './vehiclePurchase/methodOptions'
 import { TextLink } from '../TextLink'
 import { AprSlider } from '../AprSlider'
 import { VehicleAgeSlider } from '../VehicleAgeSlider'
@@ -99,15 +99,27 @@ export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex
             How are you buying it?
           </h2>
 
-          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-            {METHOD_OPTIONS.map((option) => (
-              <MethodChip
-                key={option.value}
-                option={option}
-                active={method === option.value}
-                accentColor={accent}
-                onSelect={() => chooseMethod(option.value)}
-              />
+          {/*
+           * Two pairs of chips that wrap as pairs (#339): one row of four on
+           * a wide card, a 2x2 block once the row can't fit, rather than
+           * overflowing the card at 320px or leaving one chip alone on a row.
+           * A pair's 120px basis is what puts the break between 320px (230px
+           * of content) and 360px (270px). On desktop each chip still gets a
+           * quarter of the row, as before.
+           */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+            {METHOD_CHIP_PAIRS.map((pair) => (
+              <div key={pair[0].value} style={{ display: 'flex', gap: 8, flex: '1 1 120px' }}>
+                {pair.map((option) => (
+                  <MethodChip
+                    key={option.value}
+                    option={option}
+                    active={method === option.value}
+                    accentColor={accent}
+                    onSelect={() => chooseMethod(option.value)}
+                  />
+                ))}
+              </div>
             ))}
           </div>
           <div

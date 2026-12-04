@@ -1,7 +1,8 @@
-import { useId, type KeyboardEvent, type ReactNode } from 'react'
+import { useContext, useId, type KeyboardEvent, type ReactNode } from 'react'
 import { FieldLabel } from './FieldLabel'
 import { InfoHint } from './InfoHint'
 import { MoneyInput } from './MoneyInput'
+import { MoneyFieldGridContext } from './moneyFieldGridContext'
 
 /** Matches the two call sites that previously built their own "?" inline. */
 const HINT_SIZE = 14
@@ -28,6 +29,8 @@ interface LabeledMoneyFieldProps {
    * the name or on request.
    */
   hint?: string
+  /** A line shown under the input, such as the savings-rate caption. In a `MoneyFieldGrid` it sits below the input without moving it out of line with its neighbour. */
+  caption?: ReactNode
 }
 
 /**
@@ -44,8 +47,13 @@ export function LabeledMoneyField({
   variant = 'grid',
   accentColor = 'var(--text-primary)',
   hint,
+  caption,
 }: LabeledMoneyFieldProps) {
   const grid = variant === 'grid'
+  // In a MoneyFieldGrid the field spans two of the grid's rows as a subgrid:
+  // the label sits at the foot of the first, the input at the top of the
+  // second, so the inputs in a row line up however their labels wrap (#398).
+  const inMoneyFieldGrid = useContext(MoneyFieldGridContext)
   // Generated rather than a caller prop: every one of the nine call sites
   // needs the label/input pair associated, and a per-instance useId() can't
   // collide the way a hand-written id repeated across steps could.
@@ -57,23 +65,29 @@ export function LabeledMoneyField({
     // minWidth:0 lets 1fr grid tracks shrink below the number input's
     // intrinsic width — without it a two-column grid refuses to narrow and
     // overflows the viewport on small screens. Harmless on standalone fields.
-    <div style={{ minWidth: 0 }}>
-      {/*
-       * `htmlFor` stays in both cases, so clicking the label still focuses
-       * the input. With a hint, the name comes from `aria-labelledby` instead
-       * — it points at a span holding only the label text, and takes
-       * precedence over the <label> element, which would otherwise pull the
-       * "?" button's aria-label (the whole hint) into the name.
-       */}
-      <FieldLabel size={grid ? 'sm' : 'md'} htmlFor={inputId}>
-        {hint === undefined ? (
-          label
-        ) : (
-          <>
-            <span id={labelTextId}>{label}</span> <InfoHint size={HINT_SIZE} text={hint} />
-          </>
-        )}
-      </FieldLabel>
+    <div
+      style={
+        inMoneyFieldGrid ? { minWidth: 0, display: 'grid', gridRow: 'span 2', gridTemplateRows: 'subgrid', rowGap: 0 } : { minWidth: 0 }
+      }
+    >
+      <div style={{ alignSelf: 'end' }}>
+        {/*
+         * `htmlFor` stays in both cases, so clicking the label still focuses
+         * the input. With a hint, the name comes from `aria-labelledby` instead
+         * — it points at a span holding only the label text, and takes
+         * precedence over the <label> element, which would otherwise pull the
+         * "?" button's aria-label (the whole hint) into the name.
+         */}
+        <FieldLabel size={grid ? 'sm' : 'md'} htmlFor={inputId}>
+          {hint === undefined ? (
+            label
+          ) : (
+            <>
+              <span id={labelTextId}>{label}</span> <InfoHint size={HINT_SIZE} text={hint} />
+            </>
+          )}
+        </FieldLabel>
+      </div>
       {/*
        * The input's description. `hidden`, not visually-hidden: an element
        * referenced by aria-describedby is still read as the description when
@@ -86,24 +100,29 @@ export function LabeledMoneyField({
           {hint}
         </span>
       )}
-      <MoneyInput
-        id={inputId}
-        ariaLabelledBy={hint === undefined ? undefined : labelTextId}
-        ariaDescribedBy={hint === undefined ? undefined : hintId}
-        value={value}
-        onChange={onChange}
-        onKeyDown={onKeyDown}
-        accentColor={accentColor}
-        idleColor="var(--input-underline)"
-        fontSize="var(--fs-body-lg)"
-        fontWeight={700}
-        fontFamily="inherit"
-        borderWidth="var(--border-width-underline)"
-        prefixFontSize="var(--fs-prefix-sm)"
-        prefixTop={grid ? 6 : 4}
-        paddingBottom={7}
-        paddingLeft={grid ? 15 : 18}
-      />
+      <div style={{ alignSelf: 'start' }}>
+        <MoneyInput
+          id={inputId}
+          ariaLabelledBy={hint === undefined ? undefined : labelTextId}
+          ariaDescribedBy={hint === undefined ? undefined : hintId}
+          value={value}
+          onChange={onChange}
+          onKeyDown={onKeyDown}
+          accentColor={accentColor}
+          idleColor="var(--input-underline)"
+          fontSize="var(--fs-body-lg)"
+          fontWeight={700}
+          fontFamily="inherit"
+          borderWidth="var(--border-width-underline)"
+          prefixFontSize="var(--fs-prefix-sm)"
+          prefixTop={grid ? 6 : 4}
+          paddingBottom={7}
+          paddingLeft={grid ? 15 : 18}
+        />
+        {caption !== undefined && (
+          <div style={{ marginTop: 8, fontSize: 'var(--fs-helper)', color: 'var(--text-tertiary-dim)', fontWeight: 600 }}>{caption}</div>
+        )}
+      </div>
     </div>
   )
 }

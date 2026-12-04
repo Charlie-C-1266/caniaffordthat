@@ -9,8 +9,8 @@ interface MethodChipProps {
 }
 
 /**
- * One selectable purchase-method chip: icon + name only, in a single row of
- * four. Each option's full blurb sits in its `title` (a hover tooltip, same
+ * One selectable purchase-method chip: icon + name only, in a row of four
+ * that wraps into a 2x2 block on a narrow card (#339). Each option's full blurb sits in its `title` (a hover tooltip, same
  * pattern as VehicleCostsStep's maintenance presets) and is shown as body
  * text once, for whichever method is active — four full two-line
  * descriptions stacked in a 2x2 grid was the single biggest contributor to
