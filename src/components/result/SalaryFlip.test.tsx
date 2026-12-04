@@ -8,6 +8,7 @@ import type { TaxYear } from '../../lib/taxYears'
 import { netFromGross } from '../../lib/salary'
 import { FIVE_PENCE_TAPER_TAX_YEAR, STEEP_TAPER_TAX_YEAR } from '../../test/taxYearFixtures'
 import type { PayProfile } from '../../lib/deductions'
+import { newTabName } from '../../test/newTabName'
 
 // The engine (lib/reverse.ts) is already well tested; these tests cover the
 // *display* branching this component owns: which subheadline renders, which
@@ -116,6 +117,15 @@ describe('SalaryFlip display branches', () => {
     expect(flip.inTaperBand).toBe(false)
 
     expect(screen.queryByText(/tax trap/)).toBeNull()
+  })
+
+  it('links to the salary methodology through TextLink, saying it opens a new tab (#379)', () => {
+    renderFlip(3000, 2000)
+    const link = screen.getByRole('link', { name: newTabName('See how this is worked out →') })
+    expect(link.getAttribute('href')).toBe('/methodology/salary/')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
   })
 
   it('renders the required gross figure rounded to the nearest £100, as headline and breakdown row', () => {

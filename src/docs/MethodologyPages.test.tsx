@@ -7,6 +7,7 @@ import { SALARY_SOURCES, VEHICLE_SOURCES } from '../lib/sources'
 import { fmt } from '../lib/calculations'
 import { CURRENT_TAX_YEAR } from '../lib/taxYears'
 import { installResizeObserver } from '../test/resizeObserver'
+import { newTabName } from '../test/newTabName'
 
 afterEach(cleanup)
 
@@ -85,7 +86,7 @@ describe('SalaryMethodologyPage', () => {
   it('cites every salary source, each pointing at that source URL', () => {
     render(<SalaryMethodologyPage />)
     for (const source of SALARY_SOURCES) {
-      expect(screen.getByRole('link', { name: source.label }).getAttribute('href')).toBe(source.url)
+      expect(screen.getByRole('link', { name: newTabName(source.label) }).getAttribute('href')).toBe(source.url)
     }
   })
 
@@ -179,7 +180,7 @@ describe('VehicleMethodologyPage', () => {
   it('cites every vehicle source, each pointing at that source URL', () => {
     render(<VehicleMethodologyPage />)
     for (const source of VEHICLE_SOURCES) {
-      expect(screen.getByRole('link', { name: source.label }).getAttribute('href')).toBe(source.url)
+      expect(screen.getByRole('link', { name: newTabName(source.label) }).getAttribute('href')).toBe(source.url)
     }
   })
 

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   Gem,
   HelpCircle,
   House,
@@ -50,6 +51,8 @@ export const ICONS = {
   'key-round': KeyRound,
   'calendar-clock': CalendarClock,
   landmark: Landmark,
+  // TextLink's new-tab marker (#379).
+  'external-link': ExternalLink,
   // Theme toggle.
   sun: Sun,
   moon: Moon,

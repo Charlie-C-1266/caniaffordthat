@@ -8,6 +8,7 @@ import { CURRENT_TAX_YEAR, type TaxYear } from '../../lib/taxYears'
 import { BreakdownBox } from '../BreakdownBox'
 import { BreakdownRow } from '../BreakdownRow'
 import { TotalRow } from '../TotalRow'
+import { TextLink } from '../TextLink'
 
 // The reverse "what would I need to earn?" panel. The forward tool answers "at
 // your income, can you afford it?"; this flips it to "for this, what salary
@@ -235,14 +236,12 @@ export function SalaryFlip({
         <span style={{ color: 'var(--text-tertiary-dim)' }}>
           Estimate for England, Wales &amp; NI, {year.label} — single PAYE salary, {describePayProfile(profile)}.
         </span>
-        <a
-          href="/methodology/salary/"
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: 'var(--text-secondary)', textDecoration: 'underline', fontWeight: 600 }}
-        >
-          See how this is worked out →
-        </a>
+        {/* Bold like the rest of this block, whose weight it inherits. */}
+        <span>
+          <TextLink href="/methodology/salary/" newTab>
+            See how this is worked out →
+          </TextLink>
+        </span>
       </div>
     </div>
   )
