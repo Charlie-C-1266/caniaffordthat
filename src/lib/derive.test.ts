@@ -250,6 +250,32 @@ describe('deriveResult', () => {
     })
 
     it.each([
+      [
+        'a 1-month fund, where that cushion is the whole goal',
+        { coverMonths: 1 },
+        'Your 1-month cushion of £1,200 is the target once there is.',
+      ],
+      [
+        'a month already set aside',
+        { coverMonths: 3, savings: '1200' },
+        'Topping up to a 2-month cushion of £2,400 is the next target once there is.',
+      ],
+      [
+        'savings within a month of the goal',
+        { coverMonths: 3, savings: '2400' },
+        'Your 3-month cushion of £3,600 is the target once there is.',
+      ],
+    ])('names the next cushion the user lacks, not a 1-month first target, for %s (#357)', (_label, overrides, expected) => {
+      const result = deriveResult(
+        makeState({ goalId: 'emergency', mode: 'save', saveFlavor: 'duration', takeHome: '1100', housing: '1200', ...overrides }),
+      )!
+      expect(result.spareCash).toBe(0)
+      expect(result.verdictSub).toContain("so there's nothing left to save from.")
+      expect(result.verdictSub).toContain(expected)
+      expect(result.verdictSub).not.toContain('A 1-month cushion')
+    })
+
+    it.each([
       ['40p', '1199.60'],
       ['49p', '1199.51'],
     ])('writes a %s shortfall as £1, never as £0 (#335)', (_label, takeHome) => {

@@ -245,7 +245,7 @@ function emergencyCopy(c: CopyContext): ResultCopy {
     verdictSub = hasNothingToSaveFrom(c)
       ? // The fund's voice, and the cushion kept as something to aim at
         // rather than something to set aside out of money that isn't there.
-        `${noSpareCashCause(c.outgoingsShortfall)} A 1-month cushion of ${fmt(c.essentialSpend)} is the first target once there is.`
+        `${noSpareCashCause(c.outgoingsShortfall)} ${cushionTargetOnceThereIs(c)}`
       : !c.isFeasible || c.months > AFFORDABILITY_MONTHS_CAP
         ? slowCushionSub(c)
         : `Saving ${fmt(c.contribution)}/month, you'll have your cushion by ${addMonths(c.months)}.`
@@ -281,6 +281,20 @@ function monthsAlreadyCovered(savings: number, essentialSpend: number): number {
 function nextCushionMilestone(c: CopyContext): number | null {
   const months = monthsAlreadyCovered(c.savings, c.essentialSpend) + 1
   return months < c.coverMonths ? months : null
+}
+
+/**
+ * What to aim for once an over-committed budget frees up some spare cash
+ * (#356), held to the same milestone rule as `slowCushionSub` (#357): the
+ * next whole month of cover the user doesn't have yet, or the whole fund when
+ * that is the only step left, so a 1-month fund is never offered a "1-month
+ * first target" and months already set aside are never offered again.
+ */
+function cushionTargetOnceThereIs(c: CopyContext): string {
+  const milestone = nextCushionMilestone(c)
+  if (milestone === null) return `Your ${c.coverMonths}-month cushion of ${fmt(c.grossTarget)} is the target once there is.`
+  if (milestone === 1) return `A 1-month cushion of ${fmt(c.essentialSpend)} is the first target once there is.`
+  return `Topping up to a ${milestone}-month cushion of ${fmt(milestone * c.essentialSpend)} is the next target once there is.`
 }
 
 /**
