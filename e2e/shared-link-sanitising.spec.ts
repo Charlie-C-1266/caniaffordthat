@@ -279,7 +279,7 @@ test.describe('a shared link cannot carry a goal date the field could never show
 async function openPayLink(page: Page, params: string) {
   await page.goto(`/?goalId=big&mode=save&saveFlavor=goal&itemPrice=1200&takeHomeMode=salary&grossSalary=35000&${params}`)
   await page.getByLabel('Step progress').getByRole('button', { name: 'Budget', exact: true }).click()
-  const box = page.locator('div.mono').first()
+  const box = page.getByRole('group', { name: 'Each month' })
   await expect(box.getByText('SALARY', { exact: true })).toBeVisible()
   return box
 }
