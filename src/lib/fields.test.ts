@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isNegativeMoney, isMoneyValue, sanitiseItemName, ITEM_NAME_MAX_LENGTH } from './fields'
+import { isNegativeMoney, isMoneyValue, sanitiseItemName, ITEM_NAME_MAX_LENGTH, MONEY_MAX } from './fields'
 
 describe('isNegativeMoney', () => {
   it('spots a negative figure', () => {
@@ -23,7 +23,9 @@ describe('isNegativeMoney', () => {
 
 describe('isMoneyValue', () => {
   it('accepts a finite, non-negative figure', () => {
-    const values = ['0', '1200', '1200.50', '.5', '0.001', '1e308']
+    // MONEY_MAX replaces the 1e308 this list used to carry: since #354 that
+    // is above the ceiling, and the cap itself is now the largest valid value.
+    const values = ['0', '1200', '1200.50', '.5', '0.001', String(MONEY_MAX), '1e9', '1e3', '2.5e+2']
     // Filtering rather than asserting in a loop so a failure names the value.
     expect(values.filter((value) => !isMoneyValue(value))).toEqual([])
   })
@@ -34,6 +36,13 @@ describe('isMoneyValue', () => {
 
   it('rejects non-numeric junk', () => {
     expect(['abc', '12abc', '£1200', '1,200'].filter(isMoneyValue)).toEqual([])
+  })
+
+  it('rejects a figure above the cap, which used to be accepted as "very large but finite" (#354)', () => {
+    // 1e308 printed a 300-digit figure that ran off the result card. The
+    // bound is inclusive, so the cap itself stays valid — asserted above too.
+    expect(isMoneyValue(String(MONEY_MAX))).toBe(true)
+    expect([String(MONEY_MAX + 1), '1e308', '1.1e9', '2000000000', '1e999'].filter(isMoneyValue)).toEqual([])
   })
 
   it('rejects figures Number() reads but the number input cannot display', () => {

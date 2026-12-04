@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { MoneyInput } from './MoneyInput'
+import { MONEY_MAX } from '../lib/fields'
 
 // Sizing props are irrelevant to the behaviour under test — one shared set.
 const SIZING = {
@@ -64,6 +65,36 @@ describe('MoneyInput', () => {
     // browsers here); if one ever did surface, the clamp maps it to "0".
     // Either way nothing NaN-able can land in state.
     expect(['', '0']).toContain(getInput().value)
+  })
+
+  it.each([
+    ['a value one above the cap', String(MONEY_MAX + 1)],
+    ['exponent notation', '1e308'],
+    ['a long digit string', '9'.repeat(40)],
+    ['a figure well above it', '5000000000'],
+  ])('clamps %s down to the cap, so the display and calculations agree (#354)', (_label, typed) => {
+    // 1e308 printed a 300-digit figure that ran ~2,800px off the result card.
+    // Clamped rather than blanked: a very large paste is someone reaching for
+    // the biggest number there is, and losing what they typed would be worse.
+    render(<Harness initial="500" />)
+    fireEvent.change(getInput(), { target: { value: typed } })
+    expect(getInput().value).toBe(String(MONEY_MAX))
+  })
+
+  it('leaves a value at the cap, and ordinary figures, exactly as typed', () => {
+    // The bound is inclusive, and nothing below it is touched.
+    for (const typed of [String(MONEY_MAX), '999999999', '1200', '1200.50', '0']) {
+      cleanup()
+      render(<Harness initial="500" />)
+      fireEvent.change(getInput(), { target: { value: typed } })
+      expect(getInput().value).toBe(typed)
+    }
+  })
+
+  it('advertises both bounds to the browser', () => {
+    render(<Harness />)
+    expect(getInput().getAttribute('min')).toBe('0')
+    expect(getInput().getAttribute('max')).toBe(String(MONEY_MAX))
   })
 
   it('blocks the minus key at the keystroke', () => {

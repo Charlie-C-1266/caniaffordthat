@@ -25,12 +25,35 @@ export function isNegativeMoney(raw: string): boolean {
 const DISPLAYABLE_NUMBER = /^(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/
 
 /**
+ * The largest figure any money field will hold: £1bn.
+ *
+ * Money fields had no upper bound — `isMoneyValue` accepted any finite
+ * number, and #127 deliberately kept "a very large but finite value" valid —
+ * so `?itemPrice=1e308` wrote a 300-digit figure that `fmt` padded with
+ * thousands separators. Three result spans ended around x = 3,160px on a
+ * 375px viewport, and because the page doesn't scroll sideways the numbers
+ * were simply cut off mid-figure. The salary flip compounded it, quoting a
+ * "£75,471,698,113,207,540,000,000,…  pay rise". It is the same failure the
+ * unbounded `itemName` had before #127, and the same answer: a bound the
+ * layout can live with.
+ *
+ * £1bn is the figure #354 suggested, and it is generous by a wide margin —
+ * no UK affordability question this tool answers (a car, a holiday, a
+ * wedding, a home project, a cash cushion) comes within three orders of
+ * magnitude of it, while the longest figure it can produce, "£1,000,000,000",
+ * is 14 characters, which the result card already handles. Raising or
+ * lowering it is a one-line change here; every rule below and in urlState.ts
+ * reads it.
+ */
+export const MONEY_MAX = 1_000_000_000
+
+/**
  * Whether a raw money-field string is a figure the app is willing to hold:
- * non-blank, finite, not negative, and in a form the number input can
- * display. A blank field is perfectly legitimate while typing — the user has
- * cleared it — but carries no figure in a shared link, so hydration falls
- * back to the field's default rather than displaying nothing while the maths
- * uses 0.
+ * non-blank, finite, not negative, no larger than `MONEY_MAX`, and in a form
+ * the number input can display. A blank field is perfectly legitimate while
+ * typing — the user has cleared it — but carries no figure in a shared link,
+ * so hydration falls back to the field's default rather than displaying
+ * nothing while the maths uses 0.
  *
  * Note `Number('')` and `Number(' ')` are both `0`, so the blank check has to
  * come before the numeric one.
@@ -40,7 +63,10 @@ export function isMoneyValue(raw: string): boolean {
   if (value === '') return false
   if (isNegativeMoney(value)) return false
   if (!DISPLAYABLE_NUMBER.test(value)) return false
-  return Number.isFinite(Number(value))
+  const parsed = Number(value)
+  // The ceiling catches `1e308` the same way `Number.isFinite` catches
+  // `1e999`: a shared link falls back to the field's default (#354).
+  return Number.isFinite(parsed) && parsed <= MONEY_MAX
 }
 
 /**
