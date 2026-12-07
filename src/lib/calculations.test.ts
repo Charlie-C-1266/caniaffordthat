@@ -317,4 +317,70 @@ describe('formatMonthYearDraft', () => {
   it('is idempotent on an already-formatted value', () => {
     expect(formatMonthYearDraft('08-2026')).toBe('08-2026')
   })
+
+  // #419: a single-digit month closed off with a separator is the natural way
+  // to write January. Before the zero-padding, stripping the separator ran the
+  // year's first digit into the month ("1/2027" -> "12-027"), which is an
+  // incomplete draft: monthYearError says nothing about it and MonthYearInput
+  // reverts it on blur, so the date was thrown away in silence.
+  it.each([
+    ['1/2027', '01-2027'],
+    ['1-2027', '01-2027'],
+    ['1 2027', '01-2027'],
+    ['1.2027', '01-2027'],
+    ['3-2028', '03-2028'],
+    ['9/2026', '09-2026'],
+  ])('zero-pads a single-digit month: %s -> %s', (raw, masked) => {
+    expect(formatMonthYearDraft(raw)).toBe(masked)
+  })
+
+  it('zero-pads a single-digit month that is still being typed', () => {
+    expect(formatMonthYearDraft('9/')).toBe('09-')
+    expect(formatMonthYearDraft('1-')).toBe('01-')
+  })
+
+  it('zero-pads through leading whitespace and past trailing text', () => {
+    expect(formatMonthYearDraft('  1/2027')).toBe('01-2027')
+    expect(formatMonthYearDraft('\t1/2027')).toBe('01-2027')
+    // A pasted date with words after it, e.g. from an email.
+    expect(formatMonthYearDraft('1/2027 at the latest')).toBe('01-2027')
+  })
+
+  it('leaves a two-digit month alone, padded or not', () => {
+    expect(formatMonthYearDraft('12/2027')).toBe('12-2027')
+    expect(formatMonthYearDraft('01/2027')).toBe('01-2027')
+    expect(formatMonthYearDraft('10-2027')).toBe('10-2027')
+  })
+
+  it('leaves mid-typing digits alone, with no separator to close the month', () => {
+    expect(formatMonthYearDraft('1')).toBe('1')
+    expect(formatMonthYearDraft('12')).toBe('12-')
+    expect(formatMonthYearDraft('122027')).toBe('12-2027')
+  })
+
+  it('still reads a letter as noise, not as the end of the month', () => {
+    // The separator is what says "the month is finished"; a letter doesn't.
+    expect(formatMonthYearDraft('1a2/2027xy')).toBe('12-2027')
+  })
+
+  it('pads a zero month too, so the out-of-range message can report it', () => {
+    // "00-2027" is a complete draft, so monthYearError flags it rather than
+    // leaving an incomplete "02-027" that says nothing.
+    expect(formatMonthYearDraft('0/2027')).toBe('00-2027')
+    // A complete draft, so monthYearError has something to judge — see
+    // MonthYearInput.test.tsx for the message itself.
+    expect(monthsFromMonthYear('00-2027')).toBeNull()
+  })
+
+  it('parses to the month the user meant, not a month short of a year', () => {
+    // Derived from today rather than hard-coded, so the test can't rot: the
+    // first upcoming month whose number is a single digit.
+    const offset = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n) => monthYearFromMonths(n).startsWith('0')) ?? 0
+    expect(offset).toBeGreaterThan(0)
+    const padded = monthYearFromMonths(offset)
+    const typed = `${Number(padded.slice(0, 2))}/${padded.slice(3)}`
+
+    expect(formatMonthYearDraft(typed)).toBe(padded)
+    expect(monthsFromMonthYear(formatMonthYearDraft(typed))).toBe(offset)
+  })
 })

@@ -17,6 +17,18 @@ const TARGET_DRAFT = monthYearFromMonths(TARGET)
 
 const getInput = () => screen.getByPlaceholderText<HTMLInputElement>('MM-YYYY')
 
+/**
+ * The first upcoming month whose number is a single digit — derived from today
+ * so the #419 cases below can't rot into a hard-coded date.
+ */
+const JANUARY_OFFSET = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n) => monthYearFromMonths(n).startsWith('0')) ?? 1
+
+/** That month written the way a person types it: "1/2027", not "01-2027". */
+function typedSingleDigit(months: number) {
+  const padded = monthYearFromMonths(months)
+  return `${Number(padded.slice(0, 2))}/${padded.slice(3)}`
+}
+
 function renderInput(onChange = vi.fn(), months = COMMITTED) {
   render(<MonthYearInput months={months} minMonths={MIN_MONTHS} accentColor="#4ade80" onChange={onChange} />)
   return onChange
@@ -302,6 +314,53 @@ describe('MonthYearInput error identification (#287)', () => {
     fireEvent.change(getInput(), { target: { value: monthYearFromMonths(monthsToJanuary) } })
     expect(monthYearFromMonths(monthsToJanuary).startsWith('01')).toBe(true)
     expect(messageText()).toBe('')
+  })
+
+  // #419: typing or pasting "1/2027" used to mask to "12-027" — an incomplete
+  // draft, so no message was shown, nothing was committed, and the blur
+  // snap-back threw the date away without a word.
+  it('commits a single-digit month typed with a separator', () => {
+    const onChange = renderInput()
+    const january = JANUARY_OFFSET
+
+    fireEvent.change(getInput(), { target: { value: typedSingleDigit(january) } })
+
+    expect(getInput().value).toBe(monthYearFromMonths(january))
+    expect(onChange).toHaveBeenCalledWith(january)
+  })
+
+  it('keeps a pasted single-digit-month date through the blur snap-back', () => {
+    const onChange = vi.fn()
+    const january = JANUARY_OFFSET
+    const { rerender } = render(<MonthYearInput months={COMMITTED} minMonths={MIN_MONTHS} accentColor="#4ade80" onChange={onChange} />)
+    const input = getInput()
+
+    fireEvent.focus(input)
+    // A paste surfaces as one change event with the whole value.
+    fireEvent.change(input, { target: { value: typedSingleDigit(january) } })
+    expect(onChange).toHaveBeenCalledWith(january)
+
+    // The committed value flows back down, as the real Plan step does.
+    rerender(<MonthYearInput months={january} minMonths={MIN_MONTHS} accentColor="#4ade80" onChange={onChange} />)
+    fireEvent.blur(input)
+
+    expect(getInput().value).toBe(monthYearFromMonths(january))
+  })
+
+  it('masks a single-digit month as soon as the separator is typed', () => {
+    renderInput()
+    fireEvent.change(getInput(), { target: { value: '9' } })
+    expect(getInput().value).toBe('9')
+    fireEvent.change(getInput(), { target: { value: '9/' } })
+    expect(getInput().value).toBe('09-')
+  })
+
+  it('flags a zero month typed with a separator rather than saying nothing', () => {
+    renderInput()
+    fireEvent.change(getInput(), { target: { value: '0/2027' } })
+
+    expect(getInput().value).toBe('00-2027')
+    expect(messageText()).toBe('Enter a month between 01 and 12.')
   })
 
   it('uses UK spelling and adds no new colour', () => {
