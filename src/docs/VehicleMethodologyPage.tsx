@@ -34,6 +34,7 @@ import {
   retentionAt,
 } from '../lib/vehicle'
 import { SOURCES, VEHICLE_SOURCES } from '../lib/sources'
+import { CAR_REPRESENTATIVE_APR } from '../lib/goals'
 
 // ---------------------------------------------------------------------------
 // The worked example quoted through the page — computed live from the same
@@ -42,7 +43,8 @@ import { SOURCES, VEHICLE_SOURCES } from '../lib/sources'
 const EXAMPLE = (() => {
   const price = 20_000
   const termMonths = 48
-  const aprPct = 9.9
+  // The calculator's own default, so the published example can't drift from it.
+  const aprPct = CAR_REPRESENTATIVE_APR
   const balloon = estimateBalloon({ price, ageYears: 0, currentMileage: 0, termMonths, annualMiles: UK_AVERAGE_ANNUAL_MILES })
   return {
     price,

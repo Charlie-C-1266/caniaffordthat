@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  CAR_REPRESENTATIVE_APR,
   GOALS,
   INITIAL_CAROUSEL_INDEX,
   KIND_PRESENTATION,
@@ -157,7 +158,7 @@ describe('seedFromGoal', () => {
     expect(patch.goalId).toBe('car')
     expect(patch.mode).toBe('monthly')
     expect(patch.term).toBe(48)
-    expect(patch.growth).toBe(9.9)
+    expect(patch.growth).toBe(CAR_REPRESENTATIVE_APR)
   })
 
   it('only seeds fields the goal specifies, leaving others to keep their current value', () => {

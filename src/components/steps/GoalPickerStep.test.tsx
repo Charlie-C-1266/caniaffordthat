@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { renderWithCalculator, calculator } from '../../test/renderWithCalculator'
 import { GoalPickerStep } from './GoalPickerStep'
-import { GOALS, INITIAL_CAROUSEL_INDEX, circularOffset, seedFromGoal, type Goal } from '../../lib/goals'
+import { CAR_REPRESENTATIVE_APR, GOALS, INITIAL_CAROUSEL_INDEX, circularOffset, seedFromGoal, type Goal } from '../../lib/goals'
 import type { CalculatorState } from '../../state/types'
 
 // The carousel's pure helpers (`wrapIndex`, `circularOffset`, `seedFromGoal`)
@@ -220,7 +220,7 @@ describe('GoalPickerStep', () => {
       // The car's seeds are the ones worth naming outright.
       expect(calculator().state.mode).toBe('monthly')
       expect(calculator().state.term).toBe(48)
-      expect(calculator().state.growth).toBe(9.9)
+      expect(calculator().state.growth).toBe(CAR_REPRESENTATIVE_APR)
     })
 
     it('holds the scroll back for a beat rather than jumping straight on', () => {
