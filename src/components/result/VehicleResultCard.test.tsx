@@ -271,6 +271,22 @@ describe('VehicleResultCard', () => {
     expect(rowValue('CAR')).toBe('Vehicle — £18,000')
   })
 
+  // #420: "   " is truthy, so a whitespace-only name used to beat the
+  // fallback and the CAR row read "    — £18,000".
+  it.each([
+    [' ', 'one space'],
+    ['   ', 'several spaces'],
+    ['\t', 'a tab'],
+  ])('falls back to the generic label for a name of only whitespace (%s)', (itemName) => {
+    renderCard(financedResult(), { itemName })
+    expect(rowValue('CAR')).toBe('Vehicle — £18,000')
+  })
+
+  it('shows a padded car name without its padding', () => {
+    renderCard(financedResult(), { itemName: '  Volkswagen Golf  ' })
+    expect(rowValue('CAR')).toBe('Volkswagen Golf — £18,000')
+  })
+
   it('passes the verdict through to the banner', () => {
     renderCard(financedResult({ isAffordable: false, verdictText: 'Too much car', verdictSub: 'It overruns your spare cash.' }))
 

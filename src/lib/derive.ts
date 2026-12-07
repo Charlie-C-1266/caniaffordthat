@@ -1,6 +1,7 @@
 import { num, fmt, monthsToSave, contributionForGoal, paymentForFinance } from './calculations'
 import { goalById } from './goals'
 import { committedOutgoingsOf, monthlyOutgoingsOf, regularSavingOf, spareCashOf } from './budget'
+import { displayItemName } from './fields'
 import { AFFORDABILITY_MONTHS_CAP } from './affordability'
 import { resultCopy, type ResultKind } from './resultCopy'
 import { budgetBreakdown, type BudgetBreakdown } from './budgetSplit'
@@ -210,7 +211,7 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     targetRowLabel: isFinance ? 'AMOUNT TO FINANCE' : 'AMOUNT LEFT TO SAVE',
     goalRowValue: isEmergency
       ? `${goal.name} — ${fmt(grossTarget)} (${state.coverMonths} mo)`
-      : `${state.itemName || goal?.name || 'Your goal'} — ${fmt(grossTarget)}`,
+      : `${displayItemName(state.itemName, goal?.name ?? 'Your goal')} — ${fmt(grossTarget)}`,
     savedRowLabel: isEmergency ? 'ALREADY SET ASIDE' : 'ALREADY SAVED',
     projection,
     budget: budgetBreakdown(state, contribution),
