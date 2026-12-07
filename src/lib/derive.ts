@@ -87,7 +87,14 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   if (!(takeHome > 0 && grossTarget > 0)) return null
 
   const spareCash = spareCashOf(state)
-  const target = Math.max(0, grossTarget - savings)
+  // Rounded to the penny before clamping (#406). The emergency fund's target
+  // is `coverMonths x essentials`, and multiplying pence values leaves
+  // floating-point noise: a cushion of exactly 3 x £1,160.90 against £3,482.70
+  // saved came out as 4.5e-13 rather than 0, so a fund the user had already
+  // filled was still told to save for "1 month". Money is only ever meaningful
+  // to the penny, and `monthsAlreadyCovered` in resultCopy.ts already works
+  // that way for the same reason.
+  const target = Math.max(0, Math.round((grossTarget - savings) * 100) / 100)
 
   let months = 0
   let contribution = 0

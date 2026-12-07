@@ -40,6 +40,22 @@ const fixedAmountNo = (overrides: Partial<CalculatorState> = {}) =>
     ...overrides,
   })
 
+/** #406's repro state: an emergency fund whose essentials come to £1,160.90 a month, with three months of it saved to the penny. */
+const pennyCushion = (overrides: Partial<CalculatorState> = {}) =>
+  makeState({
+    goalId: 'emergency',
+    mode: 'save',
+    saveFlavor: 'duration',
+    takeHome: '2500',
+    housing: '650.45',
+    utilities: '210.30',
+    groceries: '300.15',
+    coverMonths: 3,
+    savings: '3482.70',
+    growth: 0,
+    ...overrides,
+  })
+
 /** #356's repro state: a £2,500 sofa on £900 take-home against £1,200 housing. */
 const overBudget = (overrides: Partial<CalculatorState> = {}) =>
   makeState({
@@ -564,6 +580,62 @@ describe('deriveResult', () => {
       // grossTarget = 6 x 1000 = 6000; target = 6000 - 2000 = 4000.
       expect(result?.grossTarget).toBe(6000)
       expect(result?.target).toBe(4000)
+    })
+
+    // #406: `coverMonths x essentials` multiplies pence values, so a cushion
+    // the user has exactly filled came out as 4.5e-13 rather than 0 — a target
+    // that is positive, so they were told to keep saving money they already
+    // had. Rounding the gap to the penny before clamping fixes it; money is
+    // only ever meaningful to the penny.
+    describe('pence in the essentials leave no phantom target (#406)', () => {
+      it.each([
+        ['duration', 'duration'],
+        ['goal date', 'goal'],
+      ] as const)('is already covered, with no plan to show (%s flavour)', (_label, saveFlavor) => {
+        const result = deriveResult(pennyCushion({ saveFlavor }))!
+
+        // 3 * (650.45 + 210.30 + 300.15) - 3482.70 is 4.547e-13 unrounded.
+        expect(result.grossTarget).toBeCloseTo(3482.7, 10)
+        expect(result.target).toBe(0)
+        expect(result.headline).toBe("You're already covered")
+        expect(result.projection).toBeNull()
+        expect(result.requiredTakeHomeMonthly).toBeNull()
+        // Not "1 month — <date>", and not "£0/mo".
+        expect(result.headline).not.toContain('month')
+        expect(result.headline).not.toContain('£0')
+      })
+
+      it('is covered when the noise falls the other way too', () => {
+        // 1234.56 + 99.99 * 3 overshoots; this one was already covered before
+        // the fix, and must stay so.
+        const result = deriveResult(
+          pennyCushion({ housing: '1234.56', utilities: '99.99', groceries: '0', coverMonths: 3, savings: '4003.65' }),
+        )!
+
+        expect(result.target).toBe(0)
+        expect(result.headline).toBe("You're already covered")
+      })
+
+      it('still counts a penny short as not covered', () => {
+        const result = deriveResult(pennyCushion({ savings: '3482.69' }))!
+
+        expect(result.target).toBe(0.01)
+        expect(result.headline).not.toBe("You're already covered")
+      })
+
+      it("leaves a standard goal's sub-50p target exactly where it was", () => {
+        // #335's case: 1000 - 999.60 must still be 0.4, not rounded away.
+        const result = deriveResult(makeState({ goalId: 'big', itemPrice: '1000', savings: '999.60', takeHome: '2000' }))!
+
+        expect(result.target).toBe(0.4)
+      })
+
+      it('leaves whole-pound inputs exactly where they were', () => {
+        const result = deriveResult(pennyCushion({ housing: '1000', utilities: '0', groceries: '0', coverMonths: 3, savings: '2000' }))!
+
+        expect(result.grossTarget).toBe(3000)
+        expect(result.target).toBe(1000)
+      })
     })
 
     it('reports "You\'re already covered" when existing savings meet the target', () => {
