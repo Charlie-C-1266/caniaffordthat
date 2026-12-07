@@ -10,7 +10,7 @@ import { CARD_STEP_X_VAR, CARD_WIDTH_VAR, cardReach } from './cardGeometry'
  * The card width and step come from the stage's own computed custom
  * properties, so the answer follows index.css's narrow-viewport geometry
  * without repeating its breakpoint here. A ResizeObserver rather than one
- * measurement at mount, as in useOverflowX: the stage's width changes with
+ * measurement at mount, as in useOverflow: the stage's width changes with
  * the viewport without any React render to hang a re-measure off.
  *
  * Starts at 0, only the focused card in the tab order, until the stage has
