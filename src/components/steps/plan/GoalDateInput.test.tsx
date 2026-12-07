@@ -104,6 +104,32 @@ describe('GoalDateInput', () => {
     expect(calculator().state.goalMonths).toBe(12)
   })
 
+  it('commits a single-digit month typed with a separator (#419)', () => {
+    // "1/2027" is the natural way to write January. It used to mask to
+    // "12-027", commit nothing, and vanish on blur.
+    renderWithCalculator(<GoalDateInput accentColor={ACCENT} />, { goalMonths: 12 })
+    const offset = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n) => monthYearFromMonths(n).startsWith('0')) ?? 1
+    const padded = monthYearFromMonths(offset)
+
+    typeDate(`${Number(padded.slice(0, 2))}/${padded.slice(3)}`)
+
+    expect(calculator().state.goalMonths).toBe(offset)
+    expect(dateField().value).toBe(padded)
+  })
+
+  it('keeps a single-digit-month date across a blur, instead of dropping it', () => {
+    renderWithCalculator(<GoalDateInput accentColor={ACCENT} />, { goalMonths: 12 })
+    const offset = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n) => monthYearFromMonths(n).startsWith('0')) ?? 1
+    const padded = monthYearFromMonths(offset)
+
+    fireEvent.focus(dateField())
+    typeDate(`${Number(padded.slice(0, 2))}-${padded.slice(3)}`)
+    fireEvent.blur(dateField())
+
+    expect(calculator().state.goalMonths).toBe(offset)
+    expect(dateField().value).toBe(padded)
+  })
+
   it('passes the mode accent down to the input', () => {
     // Plan is reached in finance mode too; a hard-coded green would only
     // show up there.
