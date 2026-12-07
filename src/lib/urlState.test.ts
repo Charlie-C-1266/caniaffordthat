@@ -1143,3 +1143,127 @@ describe("a shared link reproduces the goal's own seeded plan (#376)", () => {
     expect(deriveResult(after)?.contribution).toBe(deriveResult(before)?.contribution)
   })
 })
+
+/*
+ * #384. A link used to carry the goal date as `goalMonths`, a count from the
+ * day it was made, and hydration counted it from the day it was opened, so
+ * the goal slid later by every month in between. A link now carries the goal
+ * month itself as `goalDate`, and legacy `goalMonths` links still work.
+ */
+/** Makes a link for `goalMonths` from `madeOn`, then opens it on `openedOn`, as the recipient would. */
+function shareThenOpen(goalMonths: number, madeOn: string, openedOn: string) {
+  vi.setSystemTime(new Date(madeOn))
+  const link = `?${buildShareParams({ ...DEFAULT_STATE, ...seedFromGoal(GOALS[1]), itemPrice: '3000', takeHome: '2500', goalMonths }).toString()}`
+  vi.setSystemTime(new Date(openedOn))
+  return { link, state: hydrateStateFromUrl(link) }
+}
+
+describe('hydrateStateFromUrl — a shared goal date stays put (#384)', () => {
+  const HOLIDAY = '?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=3000&takeHome=2500'
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('writes the goal month itself, and no relative count', () => {
+    vi.setSystemTime(new Date('2026-12-03T12:00:00'))
+    const params = buildShareParams({ ...DEFAULT_STATE, goalId: 'holiday', saveFlavor: 'goal', goalMonths: 8 })
+    expect(params.get('goalDate')).toBe('2027-08')
+    expect(params.has('goalMonths')).toBe(false)
+  })
+
+  it('shows the same month when opened months later, and asks for more each month', () => {
+    // The issue's own example: made on 3 December 2026 for August 2027.
+    const { link, state } = shareThenOpen(8, '2026-12-03T12:00:00', '2027-03-15T12:00:00')
+    expect(link).toContain('goalDate=2027-08')
+    expect(state.goalMonths).toBe(5)
+    expect(addMonths(state.goalMonths)).toBe('August 2027')
+    // £3,000 over the five months left, not the eight there were.
+    expect(deriveResult(state)?.contribution).toBe(600)
+  })
+
+  it('keeps the month across a year boundary', () => {
+    const { state } = shareThenOpen(3, '2026-12-31T23:00:00', '2027-01-01T09:00:00')
+    expect(addMonths(state.goalMonths)).toBe('March 2027')
+    expect(state.goalMonths).toBe(2)
+  })
+
+  it('reads the goal month the same way on the day it was made', () => {
+    const { state } = shareThenOpen(8, '2026-12-03T12:00:00', '2026-12-28T12:00:00')
+    expect(state.goalMonths).toBe(8)
+  })
+
+  it('holds a month that has already passed to next month', () => {
+    vi.setSystemTime(new Date('2027-03-15T12:00:00'))
+    expect(hydrateStateFromUrl(`${HOLIDAY}&goalDate=2027-01`).goalMonths).toBe(1)
+    expect(hydrateStateFromUrl(`${HOLIDAY}&goalDate=1999-12`).goalMonths).toBe(1)
+    expect(hydrateStateFromUrl(`${HOLIDAY}&goalDate=0000-01`).goalMonths).toBe(1)
+  })
+
+  it('holds the current month to next month', () => {
+    vi.setSystemTime(new Date('2027-03-15T12:00:00'))
+    const { goalMonths } = hydrateStateFromUrl(`${HOLIDAY}&goalDate=2027-03`)
+    expect(goalMonths).toBe(1)
+    expect(addMonths(goalMonths)).toBe('April 2027')
+  })
+
+  it('accepts December 9999, the furthest the goal-date field goes', () => {
+    vi.setSystemTime(new Date('2027-03-15T12:00:00'))
+    const { goalMonths } = hydrateStateFromUrl(`${HOLIDAY}&goalDate=9999-12`)
+    expect(goalMonths).toBe(goalMonthsCeiling())
+    expect(monthYearFromMonths(goalMonths)).toBe('12-9999')
+  })
+
+  it.each([
+    ['a year past 9999', '10000-01'],
+    ['month 13', '2027-13'],
+    ['month 00', '2027-00'],
+    ['MM-YYYY (the display form), month 13', '13-2027'],
+    ['MM-YYYY, month 00', '00-2027'],
+    ['MM-YYYY, a real month', '08-2027'],
+    ['a one-digit month', '2027-8'],
+    ['a two-digit year', '27-08'],
+    ['a blank value', ''],
+    ['junk text', 'next-summer'],
+    ['a full date', '2027-08-01'],
+    ['a signed year', '+2027-08'],
+  ])('ignores %s and falls back to the default', (_label, raw) => {
+    vi.setSystemTime(new Date('2027-03-15T12:00:00'))
+    expect(hydrateStateFromUrl(`${HOLIDAY}&goalDate=${encodeURIComponent(raw)}`).goalMonths).toBe(DEFAULT_STATE.goalMonths)
+  })
+
+  it('trims surrounding whitespace, as the other numeric params do', () => {
+    vi.setSystemTime(new Date('2027-03-15T12:00:00'))
+    expect(hydrateStateFromUrl(`${HOLIDAY}&goalDate=%202027-08%20`).goalMonths).toBe(5)
+  })
+
+  it('prefers goalDate when a link carries both', () => {
+    vi.setSystemTime(new Date('2027-03-15T12:00:00'))
+    expect(hydrateStateFromUrl(`${HOLIDAY}&goalMonths=20&goalDate=2027-08`).goalMonths).toBe(5)
+    expect(hydrateStateFromUrl(`${HOLIDAY}&goalDate=2027-08&goalMonths=20`).goalMonths).toBe(5)
+  })
+
+  it('falls back to a legacy goalMonths when the goalDate beside it is unusable', () => {
+    vi.setSystemTime(new Date('2027-03-15T12:00:00'))
+    expect(hydrateStateFromUrl(`${HOLIDAY}&goalMonths=20&goalDate=2027-13`).goalMonths).toBe(20)
+  })
+
+  it('still reads a legacy goalMonths link exactly as before, counting from the day it is opened', () => {
+    vi.setSystemTime(new Date('2027-03-15T12:00:00'))
+    const { goalMonths } = hydrateStateFromUrl(`${HOLIDAY}&goalMonths=8`)
+    expect(goalMonths).toBe(8)
+    expect(addMonths(goalMonths)).toBe('November 2027')
+  })
+
+  it('round-trips state → link → state with the goal date unchanged', () => {
+    vi.setSystemTime(new Date('2026-12-03T12:00:00'))
+    for (const months of [1, 2, 8, 11, 12, 13, 24, 600, goalMonthsCeiling()]) {
+      const params = buildShareParams({ ...DEFAULT_STATE, goalId: 'holiday', saveFlavor: 'goal', goalMonths: months })
+      expect(hydrateStateFromUrl(`?${params.toString()}`).goalMonths).toBe(months)
+    }
+  })
+})
