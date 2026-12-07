@@ -194,6 +194,8 @@
   --duration-hover: 0.15s;
   /* How long a goal card takes to slide to its new carousel position. */
   --duration-carousel: 0.5s;
+  /* How long the carousel's active dot takes to stretch into its pill. */
+  --duration-carousel-dot: 0.3s;
   --debounce-advance: 1500ms;
   --delay-mode-select: 250ms;
 }
@@ -295,8 +297,10 @@
  *
  * The goal carousel's cards slide sideways by one or more card widths on
  * every arrow or dot click; collapsing --duration-carousel makes them jump
- * straight to their new place. Their short opacity and colour fades are left
- * alone, as is the 0.15s hover lift — brief feedback, not movement.
+ * straight to their new place. The dot under them that stretches into the
+ * active pill collapses with them (--duration-carousel-dot), so the dots and
+ * the cards change together. The cards' short opacity and colour fades are
+ * left alone, as is the 0.15s hover lift — brief feedback, not movement.
  *
  * 0.01ms rather than 0s, the usual convention, so a `transitionend` listener
  * added later would still fire. Nothing listens for one today.
@@ -310,5 +314,6 @@
   :root {
     --duration-reveal: 0.01ms;
     --duration-carousel: 0.01ms;
+    --duration-carousel-dot: 0.01ms;
   }
 }

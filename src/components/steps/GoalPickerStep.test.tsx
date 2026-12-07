@@ -5,14 +5,16 @@ import { renderWithCalculator, calculator } from '../../test/renderWithCalculato
 import { GoalPickerStep } from './GoalPickerStep'
 import { GOALS, INITIAL_CAROUSEL_INDEX, circularOffset, seedFromGoal, type Goal } from '../../lib/goals'
 import type { CalculatorState } from '../../state/types'
+import { installResizeObserver, resizeObserved } from '../../test/resizeObserver'
 
 // The carousel's pure helpers (`wrapIndex`, `circularOffset`, `seedFromGoal`)
 // are covered in lib/goals.test.ts; the component's own state wiring around
 // them had no coverage at all. What's tested here is the timing- and
 // internal-state-driven behaviour e2e can't reach at this granularity: the
 // auto-rotate lifecycle (engage / hover / goal-picked / reduced-motion), the
-// teleport-on-wrap flag, focus-vs-select on a card click, and the delayed
-// scroll after a goal is selected.
+// teleport-on-wrap flag, focus-vs-select on a card click, the delayed
+// scroll after a goal is selected, which cards Tab can reach (#386) and the
+// dots' target size and current-goal marking (#395).
 
 const STEP_INDEX = 0
 const noop = () => {}
@@ -45,11 +47,20 @@ function renderPicker(state: Partial<CalculatorState> = {}, scrollToIndex: (inde
 
 const carouselIndex = () => calculator().state.carouselIndex
 
-/** A goal's card, whichever of its three accessible names it currently carries. */
-const cardFor = (goal: Goal) =>
-  screen.getByRole('button', {
-    name: goal.soon ? `${goal.name} (coming soon)` : new RegExp(`^(Focus|Continue with) ${goal.name}$`),
-  })
+/**
+ * A goal's card, whichever of its three accessible names it currently carries.
+ * Matched on the aria-label itself rather than by role, so the card faded out
+ * past the visible band — hidden from assistive tech, and so given no
+ * accessible name by Testing Library's role query — can still be found.
+ */
+function cardFor(goal: Goal): HTMLElement {
+  const name = goal.soon ? new RegExp(`^${goal.name} \\(coming soon\\)$`) : new RegExp(`^(Focus|Continue with) ${goal.name}$`)
+  const card = [...document.querySelectorAll<HTMLElement>('button[aria-label]')].find((button) =>
+    name.test(button.getAttribute('aria-label') ?? ''),
+  )
+  if (!card) throw new Error(`Could not find the card for ${goal.name}`)
+  return card
+}
 
 const dotFor = (goal: Goal) => screen.getByRole('button', { name: `Go to ${goal.name}` })
 const arrow = (label: 'Previous goal' | 'Next goal') => screen.getByRole('button', { name: label })
@@ -95,10 +106,36 @@ const seamCrossers = (from: number, to: number) => {
 /** Whether card `i` is inside the faded-in band when card `centre` is focused. */
 const visibleAt = (i: number, centre: number) => Math.abs(circularOffset(i, centre)) <= MAX_VISIBLE_OFFSET
 
+/** Gives the stage a laid-out width and the wide card geometry, then lets the hook re-measure. */
+function layOutStage(width: number) {
+  const stage = carouselStage()
+  Object.defineProperty(stage, 'clientWidth', { configurable: true, value: width })
+  stage.style.setProperty('--goal-card-width', '250px')
+  stage.style.setProperty('--goal-card-step-x', '268px')
+  act(resizeObserved)
+}
+
+/** Each goal's tab index and aria-hidden, keyed by its offset from the focused card. */
+const reachByOffset = () =>
+  Object.fromEntries(
+    GOALS.map((goal, i) => [circularOffset(i, carouselIndex()), [cardFor(goal).tabIndex, cardFor(goal).getAttribute('aria-hidden')]]),
+  )
+
+/** The goals whose dot is marked as the current one. */
+const currentDots = () => GOALS.filter((goal) => dotFor(goal).getAttribute('aria-current') === 'true').map((goal) => goal.id)
+
+/** A dot's visible pill: the one element inside its button. */
+const pillOf = (goal: Goal) => {
+  const pill = dotFor(goal).firstElementChild
+  if (!(pill instanceof HTMLElement)) throw new Error(`expected a pill inside the ${goal.name} dot`)
+  return pill
+}
+
 describe('GoalPickerStep', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     stubReducedMotion(false)
+    installResizeObserver()
   })
 
   afterEach(() => {
@@ -494,6 +531,130 @@ describe('GoalPickerStep', () => {
       expect(teleportingGoals()).toEqual(crossing)
     })
   })
+  describe('which cards Tab can reach (#386)', () => {
+    it('keeps only the focused card in the tab order until the stage has been measured', () => {
+      renderPicker()
+
+      expect(reachByOffset()).toEqual({
+        '-2': [-1, null],
+        '-1': [-1, null],
+        '0': [0, null],
+        '1': [-1, null],
+        '2': [-1, null],
+        '3': [-1, 'true'],
+      })
+    })
+
+    it('lets Tab reach the cards that fit wholly inside the stage, and no further', () => {
+      renderPicker()
+      // A 1280px window's stage: the cards one place out fit, two out are clipped.
+      layOutStage(1200)
+
+      expect(reachByOffset()).toEqual({
+        '-2': [-1, null],
+        '-1': [0, null],
+        '0': [0, null],
+        '1': [0, null],
+        '2': [-1, null],
+        '3': [-1, 'true'],
+      })
+    })
+
+    it('lets Tab reach every visible card on a stage wide enough for them all', () => {
+      renderPicker()
+      layOutStage(1360)
+
+      expect(reachByOffset()).toEqual({
+        '-2': [0, null],
+        '-1': [0, null],
+        '0': [0, null],
+        '1': [0, null],
+        '2': [0, null],
+        '3': [-1, 'true'],
+      })
+    })
+
+    it('moves the hidden card along with the carousel, so it is always the one faded out', () => {
+      renderPicker()
+      for (const target of [0, 3, LAST_INDEX]) {
+        fireEvent.click(dotFor(GOALS[target]))
+        const hidden = GOALS.filter((goal) => cardFor(goal).getAttribute('aria-hidden') === 'true')
+        expect(hidden.map((goal) => circularOffset(GOALS.indexOf(goal), target))).toEqual([3])
+      }
+    })
+
+    it('stops auto-rotating once a card takes keyboard focus, so it is never carried off to the hidden end', () => {
+      renderPicker()
+      act(() => cardFor(CAR).focus())
+      expect(document.activeElement).toBe(cardFor(CAR))
+
+      advanceBy(AUTO_ROTATE_MS * 3)
+      expect(carouselIndex()).toBe(INITIAL_CAROUSEL_INDEX)
+    })
+  })
+
+  describe('the dots (#395)', () => {
+    it('marks exactly one dot as current: the focused goal', () => {
+      renderPicker()
+      expect(currentDots()).toEqual([GOALS[INITIAL_CAROUSEL_INDEX].id])
+    })
+
+    it('follows the arrows, wrapping round both ends', () => {
+      renderPicker()
+      fireEvent.click(arrow('Previous goal'))
+      expect(currentDots()).toEqual([MORTGAGE.id])
+
+      fireEvent.click(arrow('Next goal'))
+      expect(currentDots()).toEqual([CAR.id])
+
+      fireEvent.click(arrow('Next goal'))
+      expect(currentDots()).toEqual([HOLIDAY.id])
+    })
+
+    it('follows a dot click', () => {
+      renderPicker()
+      fireEvent.click(dotFor(MORTGAGE))
+      expect(currentDots()).toEqual([MORTGAGE.id])
+    })
+
+    it('follows the auto-rotate, including its wrap back to the first goal', () => {
+      renderPicker({ carouselIndex: LAST_INDEX - 1 })
+      advanceBy(AUTO_ROTATE_MS)
+      expect(currentDots()).toEqual([MORTGAGE.id])
+
+      advanceBy(AUTO_ROTATE_MS)
+      expect(currentDots()).toEqual([CAR.id])
+    })
+
+    it('gives every dot a hit area of at least --target-size-min, transparent around its pill', () => {
+      // e2e/goal-carousel-dot-target-size.spec.ts measures the real boxes.
+      renderPicker()
+      for (const goal of GOALS) {
+        const { style } = dotFor(goal)
+        expect([style.minWidth, style.minHeight]).toEqual(['var(--target-size-min)', 'var(--target-size-min)'])
+        expect(style.backgroundColor).toBe('transparent')
+        expect([style.display, style.alignItems, style.justifyContent]).toEqual(['flex', 'center', 'center'])
+      }
+    })
+
+    it('keeps the pill as it was: 8px dots, a 22px active pill, hidden from assistive tech', () => {
+      renderPicker()
+      const active = pillOf(CAR)
+      const inactive = pillOf(HOLIDAY)
+
+      expect([active.style.width, active.style.height]).toEqual(['22px', '8px'])
+      expect(active.style.background).toBe('var(--accent-save)')
+      expect([inactive.style.width, inactive.style.height]).toEqual(['8px', '8px'])
+      expect(inactive.style.background).toBe('var(--dot-inactive-bg)')
+      for (const goal of GOALS) expect(pillOf(goal).getAttribute('aria-hidden')).toBe('true')
+    })
+
+    it('times the stretch with a token, so reduced motion can collapse it', () => {
+      renderPicker()
+      expect(pillOf(CAR).style.transition).toContain('width var(--duration-carousel-dot)')
+    })
+  })
+
   describe('the carousel arrows', () => {
     it('moves the carousel when clicked', () => {
       renderPicker()
