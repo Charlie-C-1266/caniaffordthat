@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 /**
  * Advances from the goal-picker landing through the tailored Details and budget,
@@ -56,6 +56,12 @@ export async function goToResult(page: Page) {
  * mid-scroll has the element slide out from under the mouse, which the page
  * sees as the pointer leaving. Resolves once `scrollY` has held still for ten
  * animation frames in a row.
+ *
+ * It cannot see a scroll that has not started yet. "Get started" scrolls on a
+ * 260ms timer, longer than ten frames, so straight after that click this
+ * resolves with the page still at the top and the jump yet to come (#438).
+ * Wait for a sign that the scroll has happened first, such as
+ * {@link waitForStep}.
  */
 export async function waitForScrollToSettle(page: Page) {
   await page.evaluate(
@@ -72,4 +78,22 @@ export async function waitForScrollToSettle(page: Page) {
         requestAnimationFrame(tick)
       }),
   )
+}
+
+/**
+ * Waits until the page has scrolled to `step` and stopped there.
+ *
+ * The progress rail marks a step current (`aria-current="step"`) only once
+ * the step observer has seen its panel in the middle of the viewport, so it
+ * proves the scroll has at least begun, which {@link waitForScrollToSettle}
+ * alone cannot (#438). The same update reveals the step, sliding its tile up
+ * into place; the suite runs with reduced motion, so that slide is
+ * near-instant and over within the ten still frames. Waiting for the scroll
+ * to settle after that leaves the tile where it will stay, so a pointer aimed
+ * at it is not left behind by a late scroll, and a measurement reads the
+ * tile at rest (#415).
+ */
+export async function waitForStep(page: Page, step: string) {
+  await expect(page.getByLabel('Step progress').getByRole('button', { name: step, exact: true })).toHaveAttribute('aria-current', 'step')
+  await waitForScrollToSettle(page)
 }

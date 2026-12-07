@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { waitForScrollToSettle } from './helpers'
+import { waitForStep } from './helpers'
 
 // #330: a real mouse click always comes after the pointer has moved onto the
 // "?", and that hover has already opened the tooltip. Before the fix the click
@@ -21,9 +21,13 @@ test.describe('InfoHint mouse click', () => {
     const hint = page.getByRole('button', { name: HINT })
     await expect(hint).toBeVisible()
     await expect(page.getByRole('tooltip')).toHaveCount(0)
-    // Let "Get started" finish scrolling the step into place first, so the
-    // "?" isn't still moving under the pointer between the clicks.
-    await waitForScrollToSettle(page)
+    // Let "Get started" scroll the Details step into place and reveal it
+    // first, so the "?" isn't still moving under the pointer between the
+    // clicks (#438). That scroll waits 260ms before it starts and the tile
+    // then slides up 56px; a "?" that moves off a still pointer has rightly
+    // been left by it, so the tooltip closed, and the next press landed on
+    // whatever had moved under the pointer instead.
+    await waitForStep(page, 'Details')
 
     await hint.click()
     await expect(page.getByRole('tooltip')).toHaveText(HINT)
