@@ -1,4 +1,4 @@
-import { num, fmt, monthsToSave, contributionForGoal, paymentForFinance } from './calculations'
+import { num, fmt, monthsToSave, contributionForGoal, paymentForFinance, fitsWithin } from './calculations'
 import { goalById } from './goals'
 import { committedOutgoingsOf, monthlyOutgoingsOf, regularSavingOf, spareCashOf } from './budget'
 import { displayItemName } from './fields'
@@ -43,6 +43,32 @@ export interface DerivedResult {
   budget: BudgetBreakdown
   /** Monthly take-home the plan needs to be affordable, for the reverse "what salary?" panel; `null` when income doesn't affect the verdict (a fixed-amount save that runs past the 60-month cap, or the emergency fund's fixed amount) or there's no target. */
   requiredTakeHomeMonthly: number | null
+}
+
+/**
+ * The least spare cash, in whole pence, whose `ratePct`% reaches `target`
+ * within the 60-month cap: the reverse of the share-of-spare-cash verdict,
+ * for the salary flip.
+ *
+ * Worked to the penny rather than left as the exact annuity figure, because
+ * the verdict reaches its target to the penny (#390) and the flip compares
+ * take-home to the penny (#388). Left exact, a £200,736.01 plan at 100% of
+ * £3,345.60 spare cash needs £3,345.6002 a month: the flip called that
+ * covered while the verdict, a penny short after 60 months, said "No". So the
+ * figure is rounded up to a whole penny, then walked down while a penny less
+ * still reaches the target to the penny. That walk only ever takes a step at
+ * a small share, where a penny of spare cash is less than half a penny of
+ * saving a month and so can vanish into the balance's rounding.
+ */
+function leastSpareCashReaching(target: number, ratePct: number, growth: number): number {
+  const share = ratePct / 100
+  const exact = contributionForGoal(target, AFFORDABILITY_MONTHS_CAP, growth) / share
+  // Snapped to a millionth of a pound before rounding up, so noise a hair
+  // above a whole penny doesn't ask for a penny more than the plan needs.
+  let pence = Math.ceil(Math.round(exact * 1_000_000) / 10_000)
+  // Stops by £0 at the latest: nothing saved never reaches a target above £0.
+  while (monthsToSave(target, ((pence - 1) / 100) * share, growth) <= AFFORDABILITY_MONTHS_CAP) pence--
+  return pence / 100
 }
 
 /**
@@ -115,20 +141,21 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     // by construction. A typed fixed amount can, and used to be waved through
     // as affordable while the Plan step's own caption said "That's more than
     // your £2,000 spare cash a month" (#349) — the same question every other
-    // flow asks of a committed £/month.
-    fits = state.rateMode === 'amount' ? contribution <= spareCash : true
+    // flow asks of a committed £/month. Asked to the penny (#388), so pence
+    // outgoings can't turn an exact fit into "No".
+    fits = state.rateMode === 'amount' ? fitsWithin(contribution, spareCash) : true
   } else if (isGoal) {
     months = Math.max(1, state.goalMonths)
     contribution = contributionForGoal(target, months, state.growth)
     isFeasible = true
-    fits = contribution <= spareCash
+    fits = fitsWithin(contribution, spareCash)
   } else {
     months = Math.max(1, state.term)
     contribution = paymentForFinance(target, months, state.growth)
     totalCost = contribution * months
     interestPaid = Math.max(0, totalCost - target)
     isFeasible = true
-    fits = contribution <= spareCash
+    fits = fitsWithin(contribution, spareCash)
   }
 
   // The month-by-month series behind the balance chart, projection table and
@@ -160,8 +187,7 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   if (target > 0) {
     if (isDuration) {
       if (state.rateMode === 'percent' && state.rate > 0) {
-        const requiredContribution = contributionForGoal(target, AFFORDABILITY_MONTHS_CAP, state.growth)
-        requiredTakeHomeMonthly = committedSpend + requiredContribution / (state.rate / 100)
+        requiredTakeHomeMonthly = committedSpend + leastSpareCashReaching(target, state.rate, state.growth)
       } else if (state.rateMode === 'amount' && !isEmergency && months <= AFFORDABILITY_MONTHS_CAP) {
         requiredTakeHomeMonthly = committedSpend + contribution
       }

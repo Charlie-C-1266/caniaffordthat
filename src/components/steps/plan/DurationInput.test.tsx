@@ -5,6 +5,8 @@ import { renderWithCalculator, calculator } from '../../../test/renderWithCalcul
 import { DurationInput } from './DurationInput'
 import { fmt } from '../../../lib/calculations'
 import { SAVE_RATE_RANGE } from '../../../lib/sliderRanges'
+import { deriveResult } from '../../../lib/derive'
+import { spareCashOf } from '../../../lib/budget'
 
 // The "how much a month?" input, in its two faces: a share-of-spare-cash
 // slider and a fixed £ amount. The behaviour worth testing is all in the
@@ -48,6 +50,23 @@ function renderDuration(state: Record<string, unknown> = {}) {
 /** Seeds fixed-amount mode with an amount already typed, which is the only state the caption reads. */
 function renderWithAmount(monthlyAmount: string, budget: Record<string, unknown> = {}) {
   renderDuration({ rateMode: 'amount', monthlyAmount, ...budget })
+}
+
+/** Renders a £6,000 holiday at `rate`% of `takeHome` less £1,000 housing, then switches to a fixed amount. */
+function switchAt(takeHome: string, rate: number, housing = '1000') {
+  renderWithCalculator(<DurationInput accentColor={ACCENT} />, {
+    goalId: 'holiday',
+    mode: 'save',
+    saveFlavor: 'duration',
+    itemPrice: '6000',
+    growth: 0,
+    takeHome,
+    housing,
+    rate,
+  })
+  const before = deriveResult(calculator().state)!
+  fireEvent.click(fixedAmountButton())
+  return { before, after: deriveResult(calculator().state)! }
 }
 
 describe('DurationInput', () => {
@@ -143,6 +162,49 @@ describe('DurationInput', () => {
       fireEvent.click(fixedAmountButton())
 
       expect(calculator().state.monthlyAmount).toBe('500')
+    })
+
+    describe('never seeds more than spare cash (#407)', () => {
+      it("keeps the issue's Yes a Yes: £1,000.60 of spare cash at 100% seeds £1,000.60, not £1,001", () => {
+        const { before, after } = switchAt('2000.60', 100)
+
+        expect(spareCashOf(calculator().state)).toBe(1000.5999999999999)
+        expect(calculator().state.monthlyAmount).toBe('1000.6')
+        expect(before.isAffordable).toBe(true)
+        expect(after.isAffordable).toBe(true)
+        expect(after.verdictText).toBe("Yes — it's within reach.")
+        expect(after.months).toBe(before.months)
+        expect(caption()?.textContent).toBe(`100% of your ${fmt(1000.6)} spare cash.`)
+      })
+
+      it.each([
+        // Spare cash, what 100% of it seeds: whole pounds when rounding stays
+        // within spare cash, the exact pence when it would round up past it.
+        ['1000.49', '1000'],
+        ['1000.50', '1000.5'],
+        ['1000.99', '1000.99'],
+        ['1000', '1000'],
+      ])('seeds £%s of spare cash at 100%% as %s, and stays a Yes', (spare, seeded) => {
+        const { after } = switchAt(String(1000 + Number(spare)), 100)
+
+        expect(calculator().state.monthlyAmount).toBe(seeded)
+        expect(after.isAffordable).toBe(true)
+      })
+
+      it('seeds the pence of a small spare cash at a lower share: 95% of £0.60 is £0.57, not £1', () => {
+        switchAt('1000.60', 95)
+
+        expect(calculator().state.monthlyAmount).toBe('0.57')
+        expect(caption()?.textContent).toBe(`95% of your ${fmt(0.6)} spare cash.`)
+      })
+
+      it('leaves an amount already typed alone, even one over spare cash', () => {
+        renderDuration({ takeHome: '2000.60', housing: '1000', rate: 100, monthlyAmount: '1001' })
+
+        fireEvent.click(fixedAmountButton())
+
+        expect(calculator().state.monthlyAmount).toBe('1001')
+      })
     })
 
     it('switches back to the slider without touching the amount', () => {

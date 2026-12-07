@@ -314,9 +314,16 @@ describe('salaryFlip under a pay profile', () => {
     expect(salaryFlip(2500, takeHome(2000), year, withDeductions).requiredGross).toBeCloseTo(40399.58, 0)
   })
 
+  it('reads a £0 salary as no take-home, which covers only a plan needing nothing (#418)', () => {
+    expect(salaryFlip(0.01, salary(0), year).alreadyEnough).toBe(false)
+    expect(salaryFlip(0, salary(0), year).alreadyEnough).toBe(true)
+  })
+
   it("works the user's own take-home out under the profile too", () => {
     const flip = salaryFlip(2000, salary(115000), year, reference)
-    expect(flip.takeHomeMonthlyGap).toBeCloseTo(2000 - 32917.4 / 12, 6)
+    // £32,917.40 a year is £2,743.1166… a month, which the Budget step stores
+    // to the penny as £2,743.12 — and the flip measures from that (#418).
+    expect(flip.takeHomeMonthlyGap).toBeCloseTo(2000 - 2743.12, 6)
   })
 
   it('jumps the salary needed past the dip for a few pounds more take-home', () => {

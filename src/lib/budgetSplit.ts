@@ -1,5 +1,5 @@
-import { num } from './calculations'
-import { OUTGOING_FIELD_KEYS, type OutgoingFieldKey } from './budget'
+import { fitsWithin, num } from './calculations'
+import { OUTGOING_FIELD_KEYS, spareCashOf, type OutgoingFieldKey } from './budget'
 import type { CalculatorState } from '../state/types'
 
 // Where each month's take-home pay goes once the new commitment is added: the
@@ -62,12 +62,19 @@ export function budgetBreakdown(state: CalculatorState, newCost: number): Budget
   const essentials: BudgetLine[] = OUTGOING_FIELD_KEYS.map((key) => ({ key, amount: num(state[key]) })).filter((line) => line.amount > 0)
   const essentialsTotal = essentials.reduce((sum, line) => sum + line.amount, 0)
   const regularSaving = num(state.savingsMonthly)
-  const spareCash = Math.max(0, takeHome - essentialsTotal - regularSaving)
+  // The verdict's own spare cash, not a fresh subtraction: floating-point
+  // subtraction isn't associative, so `takeHome - essentials - saving` could
+  // land a hair away from `spareCashOf`'s `takeHome - (essentials + saving)`,
+  // and the donut then drew "£0 over" beside a "Yes" (#417).
+  const spareCash = spareCashOf(state)
   const cost = Math.max(0, newCost)
 
-  const newCostWithin = Math.min(cost, spareCash)
-  const newCostOver = Math.max(0, cost - spareCash)
-  const leftover = Math.max(0, spareCash - cost)
+  // Over or not is the verdict's penny comparison (#388), so a gap under half
+  // a penny is never drawn as an over-budget arc.
+  const overBudget = !fitsWithin(cost, spareCash)
+  const newCostWithin = overBudget ? spareCash : cost
+  const newCostOver = overBudget ? cost - spareCash : 0
+  const leftover = overBudget ? 0 : Math.max(0, spareCash - cost)
 
   return {
     takeHome,
@@ -79,7 +86,7 @@ export function budgetBreakdown(state: CalculatorState, newCost: number): Budget
     newCostWithin,
     newCostOver,
     leftover,
-    overBudget: newCostOver > 0,
+    overBudget,
     ringTotal: essentialsTotal + regularSaving + cost + leftover,
     shareOfTakeHome: takeHome > 0 ? cost / takeHome : 0,
   }

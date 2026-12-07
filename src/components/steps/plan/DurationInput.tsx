@@ -3,9 +3,22 @@ import { SegmentedControl, type SegmentedOption } from '../../SegmentedControl'
 import { SliderField } from '../../SliderField'
 import { useCalculator } from '../../../state/calculatorContext'
 import { spareCashOf } from '../../../lib/budget'
-import { fmt, num } from '../../../lib/calculations'
+import { fitsWithin, fmt, num, roundPence } from '../../../lib/calculations'
 import type { RateMode } from '../../../state/types'
 import { SAVE_RATE_RANGE } from '../../../lib/sliderRanges'
+
+/**
+ * The amount "Fixed amount" is seeded with when the user switches to it from
+ * a share of spare cash. Whole pounds read best in the field, so it is the
+ * share rounded to the pound, unless rounding up would take it past spare
+ * cash (£1,000.60 at 100% rounds to £1,001) and flip the "Yes" the user was
+ * just shown to "No" (#407). Then it is the share to the penny instead, which
+ * always fits spare cash to the penny, since the share is at most all of it.
+ */
+function seedAmount(share: number, spareCash: number): number {
+  const wholePounds = Math.round(share)
+  return fitsWithin(wholePounds, spareCash) ? wholePounds : roundPence(share)
+}
 
 /**
  * The "how long will it take?" input: the user sets their monthly saving either
@@ -22,7 +35,7 @@ export function DurationInput({ accentColor }: { accentColor: string }) {
   const amount = num(state.monthlyAmount)
   const amountCaption =
     spareCash > 0 && amount > 0
-      ? amount > spareCash
+      ? !fitsWithin(amount, spareCash)
         ? `That's more than your ${fmt(spareCash)} spare cash a month.`
         : `${Math.round((amount / spareCash) * 100)}% of your ${fmt(spareCash)} spare cash.`
       : ''
@@ -30,8 +43,9 @@ export function DurationInput({ accentColor }: { accentColor: string }) {
   // Switching to "fixed amount" seeds the field with the current % equivalent
   // (once), so the handoff between the two inputs feels continuous.
   const chooseMode = (mode: RateMode) => {
-    if (mode === 'amount' && num(state.monthlyAmount) === 0 && rateAmount > 0) {
-      setFields({ rateMode: mode, monthlyAmount: String(rateAmount) })
+    const seed = seedAmount((spareCash * state.rate) / 100, spareCash)
+    if (mode === 'amount' && num(state.monthlyAmount) === 0 && seed > 0) {
+      setFields({ rateMode: mode, monthlyAmount: String(seed) })
     } else {
       setField('rateMode', mode)
     }

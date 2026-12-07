@@ -1,4 +1,4 @@
-import { addMonths, addMonthsShort } from './calculations'
+import { addMonths, addMonthsShort, fitsWithin } from './calculations'
 
 // The month-by-month projection behind the result screen's chart and table.
 // Extracted here (rather than left inline in derive.ts / vehicle.ts) so the
@@ -50,7 +50,10 @@ function horizonLabel(months: number): string {
  * A savings plan's projection: a balance compounding up from £0 towards
  * `target` at `growthPct` APR, `contribution` added each month. `value` is the
  * balance saved so far (capped at the target so the final month reads as
- * "goal reached", not a fractional overshoot).
+ * "goal reached", not a fractional overshoot). The cap applies once the
+ * balance reaches the target to the penny, the same test `monthsToSave` stops
+ * on, so the chart's last month reads as the goal exactly when the headline
+ * says it is reached (#390).
  */
 export function savingProjection(target: number, contribution: number, growthPct: number, months: number): Projection {
   // Purely defensive: every call site already floors `months` at 1 — derive.ts
@@ -65,7 +68,7 @@ export function savingProjection(target: number, contribution: number, growthPct
   let bal = 0
   for (let k = 1; k <= cap; k++) {
     bal = bal * (1 + i) + contribution
-    points.push(pointAt(k, Math.min(bal, target)))
+    points.push(pointAt(k, fitsWithin(target, bal) ? target : bal))
   }
   return { kind: 'save', points, target, months, hasOverflow: months > CHART_MONTHS_CAP, endLabel: horizonLabel(months) }
 }

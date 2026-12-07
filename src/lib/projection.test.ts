@@ -12,6 +12,16 @@ describe('projection', () => {
   })
 
   describe('savingProjection', () => {
+    it.each([
+      [0.9, 0.3, 3],
+      [3, 0.3, 10],
+      [2450, 700 * 0.35, 10],
+    ])('reads £%s at £%s a month as the goal reached in month %i, the headline month (#390)', (target, contribution, months) => {
+      const p = savingProjection(target, contribution, 0, months)
+      expect(p.points[months].value).toBe(target)
+      expect(p.points[months - 1].value).toBeLessThan(target)
+    })
+
     it('starts at £0 now and climbs to the target by the final month', () => {
       // £250/mo, 0% growth, reaches £1,000 in 4 months.
       const p = savingProjection(1000, 250, 0, 4)

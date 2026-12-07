@@ -1,4 +1,4 @@
-import { fmt, fmtPenceIfAny, num, paymentForFinance } from './calculations'
+import { fitsWithin, fmt, fmtPenceIfAny, num, paymentForFinance } from './calculations'
 import { committedOutgoingsOf, regularSavingOf, spareCashOf } from './budget'
 import { commitmentFitSub, withinReachVerdict } from './resultCopy'
 import { financeProjection, type Projection } from './projection'
@@ -329,7 +329,8 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
   const upfront = method === 'cash' ? principal : deposit
 
   const totalMonthly = financeMonthly + running.total
-  const isAffordable = totalMonthly <= spareCash
+  // To the penny (#388), the same test the sub-line and the donut make.
+  const isAffordable = fitsWithin(totalMonthly, spareCash)
 
   // --- The projection: balance repaid over the term ---
   // A PCP payment amortises only down to its balloon, so the repaid series
