@@ -9,7 +9,7 @@ import {
 } from './salary'
 import { CURRENT_TAX_YEAR, type TaxYear } from './taxYears'
 import { NO_DEDUCTIONS, type PayProfile } from './deductions'
-import { num } from './calculations'
+import { fitsWithin, num, roundPence } from './calculations'
 import type { CalculatorState } from '../state/types'
 
 // The "flip it" story: given the monthly take-home a plan needs to be
@@ -139,11 +139,18 @@ export function salaryFlip(
 ): SalaryFlip {
   const requiredTakeHomeAnnual = requiredTakeHomeMonthly * 12
   const requiredGross = grossFromNet(requiredTakeHomeAnnual, year, profile)
+  // A typed salary's take-home is rounded to the penny exactly as `takeHomeFor`
+  // stores it, because that stored figure is what the verdict ran on. The
+  // unrounded one could sit just either side of the plan's need, so the
+  // verdict said "No" while this said "already enough", or the reverse (#418).
   const currentTakeHomeMonthly =
-    current.kind === 'salary' ? netFromGross(current.grossAnnual, year, profile) / 12 : Math.max(0, current.takeHomeMonthly)
+    current.kind === 'salary'
+      ? Math.max(0, roundPence(netFromGross(current.grossAnnual, year, profile) / 12))
+      : Math.max(0, current.takeHomeMonthly)
   const currentGross =
     current.kind === 'salary' ? Math.max(0, current.grossAnnual) : salaryBehind(currentTakeHomeMonthly * 12, year, profile)
-  const alreadyEnough = currentTakeHomeMonthly >= requiredTakeHomeMonthly
+  // The verdict's penny comparison (#388), so the two can't split on noise.
+  const alreadyEnough = fitsWithin(requiredTakeHomeMonthly, currentTakeHomeMonthly)
   const median = year.medianFullTimeSalary
   const ratio = requiredGross / median
   const marginal = marginalNetRate(requiredGross, year, profile)

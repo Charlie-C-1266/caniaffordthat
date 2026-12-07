@@ -5,6 +5,8 @@ import {
   fmtPenceIfAny,
   num,
   monthsToSave,
+  fitsWithin,
+  roundPence,
   contributionForGoal,
   paymentForFinance,
   addMonths,
@@ -382,5 +384,102 @@ describe('formatMonthYearDraft', () => {
 
     expect(formatMonthYearDraft(typed)).toBe(padded)
     expect(monthsFromMonthYear(formatMonthYearDraft(typed))).toBe(offset)
+  })
+})
+
+describe('fitsWithin (the shared penny comparison, #388)', () => {
+  it('treats spare cash a hair under an exact fit as a fit', () => {
+    // £1,500.07 − £900.07 in floating point.
+    expect(1500.07 - 900.07).toBe(599.9999999999999)
+    expect(fitsWithin(600, 1500.07 - 900.07)).toBe(true)
+    expect(fitsWithin(1500.07 - 900.07, 600)).toBe(true)
+  })
+
+  it('still judges a penny over as not fitting, and a penny under as fitting', () => {
+    expect(fitsWithin(600.01, 600)).toBe(false)
+    expect(fitsWithin(599.99, 600)).toBe(true)
+    expect(fitsWithin(600.01, 1500.07 - 900.07)).toBe(false)
+  })
+
+  it('reads a gap under half a penny as no gap, and half a penny or more as a whole one', () => {
+    expect(fitsWithin(600.004, 600)).toBe(true)
+    expect(fitsWithin(600.005, 600)).toBe(false)
+    expect(fitsWithin(600.006, 600)).toBe(false)
+  })
+
+  it('rounds a half-penny the same way whichever sum it is reached by', () => {
+    // The verdict asks whether £600.005 fits £1,500.07 − £900.07; the salary
+    // flip asks whether £900.07 + £600.005 fits £1,500.07. Same money, so the
+    // same answer, even though the two sums carry different noise.
+    const contribution = 7200.06 / 12
+    expect(fitsWithin(contribution, 1500.07 - 900.07)).toBe(fitsWithin(900.07 + contribution, 1500.07))
+    expect(fitsWithin(contribution, 1500.08 - 900.07)).toBe(fitsWithin(900.07 + contribution, 1500.08))
+    // £1,201.86 over 12 months is £100.155, stored as 100.15499999999999,
+    // while £900.08 + £100.155 lands a hair above its half-penny. Plain
+    // `Math.round(x * 100)` called the first a fit and the second not.
+    const halfPenny = 1201.86 / 12
+    expect(fitsWithin(halfPenny, 1000.23 - 900.08)).toBe(false)
+    expect(fitsWithin(900.08 + halfPenny, 1000.23)).toBe(false)
+    expect(fitsWithin(halfPenny, 1000.24 - 900.08)).toBe(true)
+    expect(fitsWithin(900.08 + halfPenny, 1000.24)).toBe(true)
+  })
+
+  it('compares zero and the never-reached Infinity sensibly', () => {
+    expect(fitsWithin(0, 0)).toBe(true)
+    expect(fitsWithin(0.01, 0)).toBe(false)
+    expect(fitsWithin(Infinity, 1_000_000)).toBe(false)
+  })
+})
+
+describe('roundPence', () => {
+  it('rounds to whole pence for storing', () => {
+    expect(roundPence(3345.6049999)).toBe(3345.6)
+    expect(roundPence(2743.1166666)).toBe(2743.12)
+    expect(roundPence(0)).toBe(0)
+  })
+})
+
+describe('monthsToSave reaches a target to the penny (#390)', () => {
+  it.each([
+    [0.9, 0.3, 3],
+    [3, 0.3, 10],
+    [2450, 700 * 0.35, 10],
+    [14700, 700 * 0.35, 60],
+  ])('saves £%s at £%s a month in exactly %i months', (target, contribution, months) => {
+    expect(monthsToSave(target, contribution, 0)).toBe(months)
+  })
+
+  it('still needs another month for a target a penny above', () => {
+    expect(monthsToSave(0.91, 0.3, 0)).toBe(4)
+    expect(monthsToSave(3.01, 0.3, 0)).toBe(11)
+    expect(monthsToSave(2450.01, 700 * 0.35, 0)).toBe(11)
+    expect(monthsToSave(14700.01, 700 * 0.35, 0)).toBe(61)
+  })
+
+  it('returns exactly n whenever the target is n contributions to the penny, across a sweep', () => {
+    // Whole-pound spare cash at whole-percent rates, the sweep the issue ran.
+    for (const spare of [3, 7, 100, 333, 700, 1001, 2345]) {
+      for (let rate = 1; rate <= 100; rate += 3) {
+        const contribution = spare * (rate / 100)
+        for (const n of [1, 2, 7, 10, 12, 36, 59, 60]) {
+          // Whole pounds at whole percents are whole pence, so this is n contributions exactly.
+          const target = roundPence(n * contribution)
+          expect(monthsToSave(target, contribution, 0), `${spare} at ${rate}% for ${n}`).toBe(n)
+          expect(monthsToSave(target + 0.01, contribution, 0), `${spare} at ${rate}% for ${n}, 1p more`).toBe(n + 1)
+        }
+      }
+    }
+  })
+
+  it('agrees with a month-by-month simulation when the balance grows', () => {
+    for (const [target, contribution, growth] of [
+      [5000, 100, 6],
+      [12345.67, 250, 4.5],
+      [900, 33.33, 2],
+    ]) {
+      const months = monthsToSave(target, contribution, growth)
+      expect(fitsWithin(target, balanceAfter(months, contribution, growth))).toBe(true)
+      expect(fitsWithin(target, balanceAfter(months - 1, contribution, growth))).toBe(false)
+    }
   })
 })

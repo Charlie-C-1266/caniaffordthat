@@ -45,6 +45,47 @@ export function num(v: number | string): number {
   return isFinite(n) && n > 0 ? n : 0
 }
 
+// Money is only meaningful to the penny, but the sums behind it are worked in
+// floating point: take-home less a column of pence outgoings, a share of spare
+// cash, a running balance. Each step can leave noise far below a penny, such
+// as £599.9999999999999 for an exact £600 of spare cash, and comparing those
+// raw figures turned exact fits into "No" (#388), a plan that finishes in month
+// 10 into an 11-month one (#390), and a donut "£0 over" beside a "Yes" (#417).
+// So every "does this sum fit inside that one?" question is asked once, here,
+// in whole pence, and the verdict, its sub-line, the donut, the month count
+// and the salary flip all read the same answer.
+
+/**
+ * Whole pence in a sum of pounds. Snapped to a millionth of a pound first so
+ * that floating-point noise can't tip an exact half-penny either way: £600.005
+ * is stored as 600.00499999…, and a sum that lands on the same half-penny by
+ * a different route (outgoings plus the commitment, as the salary flip adds
+ * them) can come out a hair above. Without the snap the two would round to
+ * different pence and the verdict and the flip could disagree.
+ */
+function wholePence(pounds: number): number {
+  return Math.round(Math.round(pounds * 1_000_000) / 10_000)
+}
+
+/**
+ * True when `amount` fits within `limit` to the penny: a monthly cost within
+ * spare cash, a balance that has reached its target (`fitsWithin(target,
+ * balance)`), or a required take-home the user's pay covers. The one
+ * comparison every affordability check shares, so none of them can disagree
+ * about the same money.
+ */
+export function fitsWithin(amount: number, limit: number): boolean {
+  return wholePence(amount) <= wholePence(limit)
+}
+
+/**
+ * Rounds a computed sum to whole pence, for storing (the take-home salary
+ * mode derives from a typed salary). Plain rounding rather than
+ * `wholePence`'s snap, because a stored figure has to match the payslip line
+ * `fmtPence` prints for the same unrounded value.
+ */
+export const roundPence = (n: number): number => Math.round(n * 100) / 100
+
 /**
  * Months to reach `target` saving `contribution` per month, compounding
  * monthly at `annualRatePct` APR. A plan that reaches the target in month 600
@@ -58,14 +99,17 @@ export function monthsToSave(target: number, contribution: number, annualRatePct
   const i = annualRatePct / 100 / 12
   let n = 0
   let bal = 0
-  while (bal < target && n < 600) {
+  // Reached to the penny, not to the last bit: ten payments of £245 worked out
+  // as 35% of £700 sum to a hair under £2,450, and a raw `bal < target` ran an
+  // eleventh month (#390).
+  while (!fitsWithin(target, bal) && n < 600) {
     n++
     bal = bal * (1 + i) + contribution
   }
   // Judged on the balance rather than the month count: the loop also stops at
   // month 600 when that is exactly the month the target is met, and the old
   // `n >= 600` test reported that plan as never reachable (#381).
-  return bal >= target ? n : Infinity
+  return fitsWithin(target, bal) ? n : Infinity
 }
 
 /**

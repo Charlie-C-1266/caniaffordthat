@@ -80,6 +80,24 @@ describe('BudgetDonut', () => {
     expect(screen.getByRole('img').getAttribute('aria-label')).toContain('£350 over your spare cash')
   })
 
+  it('draws no over arc, and says nothing about being over, when the cost equals spare cash exactly (#417)', () => {
+    // £2,500 less £900.10, £120.30 and £200.20 of saving is £1,279.40 of spare
+    // cash, which a one-at-a-time subtraction makes 1279.3999999999999.
+    const budget = budgetBreakdown(
+      makeState({ takeHome: '2500', housing: '900.10', utilities: '120.30', savingsMonthly: '200.20' }),
+      1279.4,
+    )
+    const { container } = render(<BudgetDonut budget={budget} newCostLabel="Monthly saving" />)
+
+    expect(screen.queryByText('Over spare cash')).toBeNull()
+    const label = screen.getByRole('img').getAttribute('aria-label')
+    expect(label).not.toMatch(/over your spare cash/)
+    expect(label).toContain('£0 left over')
+    // Housing, utilities, saving and the new cost: no over arc, and no
+    // zero-length leftover arc either.
+    expect(arcGeometry(container)).toHaveLength(4)
+  })
+
   it('gives regular saving its own arc, legend row and mention in the description', () => {
     // £2,000 take-home, £800 housing, £300/month already saved, £200 new cost
     // -> £700 left over. Saving is drawn apart from the essentials ramp.

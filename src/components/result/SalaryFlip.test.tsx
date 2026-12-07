@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 import { SalaryFlip } from './SalaryFlip'
 import { salaryFlip, type CurrentPay } from '../../lib/reverse'
-import { fmt } from '../../lib/calculations'
+import { fmt, roundPence } from '../../lib/calculations'
 import type { TaxYear } from '../../lib/taxYears'
 import { netFromGross } from '../../lib/salary'
 import { FIVE_PENCE_TAPER_TAX_YEAR, STEEP_TAPER_TAX_YEAR } from '../../test/taxYearFixtures'
@@ -462,7 +462,9 @@ describe('SalaryFlip rows that add up, and gaps that never read £0 (#358)', () 
     expectRowsAddUp('YOUR SALARY (EST.)')
 
     cleanup()
-    const flip = renderFlip(monthlyNet(30000), salary(30000))
+    // The take-home a typed salary is stored as, to the penny, which is what
+    // the verdict runs on and so what the flip compares against (#418).
+    const flip = renderFlip(roundPence(monthlyNet(30000)), salary(30000))
     expect(flip.alreadyEnough).toBe(true)
     expect(flip.takeHomeMonthlyGap).toBe(0)
     expect(rowValue('YOU CAN COVER IT')).toBe('only just')

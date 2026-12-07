@@ -1,4 +1,4 @@
-import { num, fmtPenceIfAny } from './calculations'
+import { num, fmtPenceIfAny, roundPence } from './calculations'
 import type { PayProfile } from './deductions'
 import { monthlyTakeHomeFromGross } from './salary'
 import { CURRENT_TAX_YEAR } from './taxYears'
@@ -67,9 +67,6 @@ export function payProfileOf(state: PayProfileState): PayProfile {
         : { arrangement: state.pensionArrangement, mode: state.pensionMode, percent: state.pensionPercent, monthlyAmount },
   }
 }
-
-/** Rounds a computed take-home to whole pence, so the stored value isn't a long float. */
-const roundPence = (n: number): number => Math.round(n * 100) / 100
 
 /**
  * The take-home field salary mode stores for a typed salary under a pay

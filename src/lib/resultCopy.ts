@@ -1,4 +1,4 @@
-import { fmt, addMonths } from './calculations'
+import { fmt, addMonths, fitsWithin } from './calculations'
 import { AFFORDABILITY_MONTHS_CAP, fitReading, type FitReadingInput } from './affordability'
 import type { RateMode } from '../state/types'
 
@@ -119,7 +119,7 @@ interface FitCopyInput extends FitReadingInput {
  * the shortfall still covers it.
  */
 function pausingWouldClose(shortfall: number, regularSaving: number): boolean {
-  return regularSaving > 0 && shortfall <= regularSaving
+  return regularSaving > 0 && fitsWithin(shortfall, regularSaving)
 }
 
 /**
@@ -152,7 +152,7 @@ export function pauseOtherSavingHint(shortfall: number, regularSaving: number): 
  * how large is it as a share of take-home pay.
  */
 export function commitmentFitSub({ contribution, spareCash, takeHome, regularSaving }: FitCopyInput): string {
-  if (contribution > spareCash) {
+  if (!fitsWithin(contribution, spareCash)) {
     const shortfall = contribution - spareCash
     return `${fmt(contribution)}/month is ${fmtAtLeastOnePound(shortfall)} more than your spare cash.${pauseSavingHint(shortfall, regularSaving)}`
   }
