@@ -83,4 +83,141 @@ describe('copyToClipboard', () => {
 
     expect(document.querySelectorAll('textarea')).toHaveLength(0)
   })
+
+  it('makes the temporary textarea read-only, so no on-screen keyboard flashes up', async () => {
+    stubClipboard(undefined)
+    let readOnly: boolean | undefined
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      writable: true,
+      // Read it while the textarea is still in the DOM and focused.
+      value: vi.fn().mockImplementation(() => {
+        readOnly = document.querySelector('textarea')?.readOnly
+        return true
+      }),
+    })
+
+    await copyToClipboard('hello')
+
+    expect(readOnly).toBe(true)
+  })
+})
+
+/*
+ * #410. The fallback has to focus a throwaway textarea for `execCommand` to
+ * copy from. It used to leave focus on `<body>` once that textarea was
+ * removed, so the next Tab restarted at the top of the page: from "Copy
+ * result link" it reached the header rather than "Pick another goal" — WCAG
+ * 2.4.3 (Focus Order), and it only happened in the cases hardest to notice
+ * (plain http, an older browser, clipboard permission denied).
+ */
+/** A focused button standing in for "Copy result link". */
+function focusedButton() {
+  const button = document.createElement('button')
+  document.body.appendChild(button)
+  button.focus()
+  expect(document.activeElement).toBe(button)
+  return button
+}
+
+describe('copyToClipboard focus restoration (#410)', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('restores focus when the Clipboard API is absent', async () => {
+    const button = focusedButton()
+    stubClipboard(undefined)
+    stubExecCommand(true)
+
+    await copyToClipboard('hello')
+
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('restores focus when writeText rejects', async () => {
+    const button = focusedButton()
+    stubClipboard({ writeText: vi.fn().mockRejectedValue(new Error('denied')) })
+    stubExecCommand(true)
+
+    await copyToClipboard('hello')
+
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('restores focus when execCommand returns false', async () => {
+    const button = focusedButton()
+    stubClipboard(undefined)
+    stubExecCommand(false)
+
+    expect(await copyToClipboard('hello')).toBe(false)
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('restores focus when execCommand throws', async () => {
+    const button = focusedButton()
+    stubClipboard(undefined)
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation(() => {
+        throw new Error('execCommand disabled')
+      }),
+    })
+
+    expect(await copyToClipboard('hello')).toBe(false)
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('restores focus without scrolling the page to it', async () => {
+    const button = focusedButton()
+    const focus = vi.spyOn(button, 'focus')
+    stubClipboard(undefined)
+    stubExecCommand(true)
+
+    await copyToClipboard('hello')
+
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+  })
+
+  it('is a no-op when nothing was focused beforehand', async () => {
+    // jsdom reports <body> as activeElement when nothing is focused, the same
+    // as a browser. Focusing it back is harmless, and nothing may throw.
+    expect(document.activeElement).toBe(document.body)
+    stubClipboard(undefined)
+    stubExecCommand(true)
+
+    expect(await copyToClipboard('hello')).toBe(true)
+    expect(document.activeElement).toBe(document.body)
+    expect(document.querySelectorAll('textarea')).toHaveLength(0)
+  })
+
+  it('skips the restore when activeElement is not an element at all', async () => {
+    // `document.activeElement` is nullable: a browser reports null while the
+    // document is unloading. The guard covers that rather than assuming an
+    // HTMLElement, and this pins the branch.
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => null })
+    stubClipboard(undefined)
+    stubExecCommand(true)
+
+    try {
+      expect(await copyToClipboard('hello')).toBe(true)
+    } finally {
+      // Drops the own property again, uncovering Document.prototype's getter.
+      Reflect.deleteProperty(document, 'activeElement')
+    }
+
+    expect(document.activeElement).toBe(document.body)
+    expect(document.querySelectorAll('textarea')).toHaveLength(0)
+  })
+
+  it('leaves the Clipboard API path alone — it never moves focus', async () => {
+    const button = focusedButton()
+    const execCommand = stubExecCommand(true)
+    stubClipboard({ writeText: vi.fn().mockResolvedValue(undefined) })
+
+    expect(await copyToClipboard('hello')).toBe(true)
+    expect(execCommand).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(button)
+  })
 })

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { goToPlan, goToResult } from './helpers'
 
 /*
@@ -84,5 +84,69 @@ test.describe('copy result link announcement', () => {
     // And it is reachable by role, which is what an assistive technology
     // walking the tree would find.
     await expect(status).toHaveAttribute('role', 'status')
+  })
+})
+
+/*
+ * #410. The execCommand fallback has to focus a throwaway textarea for the
+ * copy, and it used to leave focus on <body> afterwards: the next Tab
+ * restarted at the top of the page and reached the header instead of the next
+ * result action (WCAG 2.4.3, Focus Order). The fallback runs whenever the
+ * async Clipboard API is missing or rejects — plain http, an older browser, or
+ * clipboard permission denied — so this drives it through the rejecting path
+ * with execCommand left real.
+ */
+/** Breaks the async Clipboard API so the legacy execCommand path runs. */
+const forceFallback = (page: Page) =>
+  page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error('denied')) },
+    })
+  })
+
+test.describe('copy result link keyboard focus (#410)', () => {
+  test('keeps focus on the button, so the next Tab reaches "Pick another goal"', async ({ page }) => {
+    await goToPlan(page)
+    await goToResult(page)
+    await forceFallback(page)
+
+    const copy = page.getByRole('button', { name: 'Copy result link' })
+    await copy.focus()
+    await page.keyboard.press('Enter')
+
+    // The copy went through the fallback, not the (broken) Clipboard API.
+    await expect(page.getByRole('status')).toHaveText('Link copied')
+    await expect(page.getByRole('button', { name: 'Link copied ✓' })).toBeFocused()
+
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Pick another goal' })).toBeFocused()
+  })
+
+  test('keeps focus on the button even when the fallback itself fails', async ({ page }) => {
+    await goToPlan(page)
+    await goToResult(page)
+    await forceFallback(page)
+    await page.evaluate(() => {
+      document.execCommand = () => false
+    })
+
+    const copy = page.getByRole('button', { name: 'Copy result link' })
+    await copy.focus()
+    await page.keyboard.press('Enter')
+
+    await expect(page.getByRole('button', { name: "Couldn't copy — try again" })).toBeFocused()
+  })
+
+  test('the Clipboard API path leaves focus where it was too', async ({ page, context }) => {
+    // The regression assertion for the path that already worked.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await goToPlan(page)
+    await goToResult(page)
+
+    await page.getByRole('button', { name: 'Copy result link' }).focus()
+    await page.keyboard.press('Enter')
+
+    await expect(page.getByRole('button', { name: 'Link copied ✓' })).toBeFocused()
   })
 })
