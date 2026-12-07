@@ -285,8 +285,8 @@ describe('the verdict and the salary flip read the same take-home (#418)', () =>
         // Three months, so a penny of the amount is a third of a penny a month:
         // exactly the stored take-home, a third of a penny towards the exact
         // figure (between the two), and a whole penny either side.
-        const toward = direction === 'down' ? 1 : -1
-        for (const amountPence of [3 * pence, 3 * pence + toward, 3 * pence + 3, 3 * pence - 3]) {
+        const betweenStep = direction === 'down' ? 1 : -1
+        for (const amountPence of [3 * pence, 3 * pence + betweenStep, 3 * pence + 3, 3 * pence - 3]) {
           const { agree } = agreeFor(gross, profile, plan(amountPence / 100, 3), vehicle)
           expect(agree, `£${amountPence / 100} over 3 months on £${gross}`).toBe(true)
         }
