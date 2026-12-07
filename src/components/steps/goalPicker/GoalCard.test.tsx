@@ -16,7 +16,10 @@ import type { Goal } from '../../../lib/goals'
 //     rather than a signed multiplier, because a signed one produces
 //     `calc(-50% + -2 * ...)`, which browsers reject outright and which would
 //     silently stack every left-hand card on top of the focused one.
-//  3. A "Soon" goal never has `onSelect` wired up at all, on top of being
+//  3. A card past the visible band is out of the tab order and hidden from
+//     assistive tech, and one the stage clips (beyond `reach`) is out of the
+//     tab order (#386). Neither shows to a test that only clicks.
+//  4. A "Soon" goal never has `onSelect` wired up at all, on top of being
 //     disabled when focused (#207). Only firing a click past `disabled`
 //     proves the handler is genuinely absent rather than just unreachable.
 
@@ -29,9 +32,27 @@ const noop = () => {}
 
 /** The card under test. Every test states only what it varies. */
 function renderCard(
-  overrides: Partial<{ goal: Goal; offset: number; focused: boolean; teleport: boolean; onFocus: () => void; onSelect: () => void }> = {},
+  overrides: Partial<{
+    goal: Goal
+    offset: number
+    focused: boolean
+    reach: number
+    teleport: boolean
+    onFocus: () => void
+    onSelect: () => void
+  }> = {},
 ) {
-  const props = { goal: liveGoal, offset: 0, focused: false, teleport: false, onFocus: noop, onSelect: noop, ...overrides }
+  // A reach of MAX_VISIBLE_OFFSET is a stage wide enough for every visible card.
+  const props = {
+    goal: liveGoal,
+    offset: 0,
+    focused: false,
+    reach: MAX_VISIBLE_OFFSET,
+    teleport: false,
+    onFocus: noop,
+    onSelect: noop,
+    ...overrides,
+  }
   return render(<GoalCard {...props} />)
 }
 
@@ -43,6 +64,14 @@ function cardOf(container: HTMLElement): HTMLElement {
 }
 
 const styleAt = (offset: number) => cardOf(renderCard({ offset }).container).style
+
+/** A card's tab-order state and whether assistive tech is told to skip it. */
+function reachability(overrides: { offset: number; reach?: number }) {
+  const card = cardOf(renderCard(overrides).container)
+  const state = { tabIndex: card.tabIndex, ariaHidden: card.getAttribute('aria-hidden') }
+  cleanup()
+  return state
+}
 
 describe('GoalCard', () => {
   afterEach(cleanup)
@@ -267,6 +296,50 @@ describe('GoalCard', () => {
 
       expect(zIndexes).toEqual(zIndexes.toSorted((a, b) => b - a))
       expect(new Set(zIndexes).size).toBe(zIndexes.length)
+    })
+  })
+
+  describe('keyboard focus and assistive tech (#386)', () => {
+    it.each([0, 1, -1, 2, -2])('keeps a visible card at offset %i in the tab order and the accessibility tree', (offset) => {
+      expect(reachability({ offset })).toEqual({ tabIndex: 0, ariaHidden: null })
+    })
+
+    it.each([MAX_VISIBLE_OFFSET + 1, -(MAX_VISIBLE_OFFSET + 1), 7, -7])(
+      'takes a hidden card at offset %i out of the tab order and hides it from assistive tech',
+      (offset) => {
+        expect(reachability({ offset })).toEqual({ tabIndex: -1, ariaHidden: 'true' })
+      },
+    )
+
+    it('leaves the hidden card out of the role query a screen reader would make', () => {
+      renderCard({ offset: MAX_VISIBLE_OFFSET + 1 })
+
+      expect(screen.queryByRole('button')).toBeNull()
+      expect(screen.getByRole('button', { hidden: true })).toBeDefined()
+    })
+
+    it.each([
+      [1, 0],
+      [-1, 0],
+      [2, 1],
+      [-2, 1],
+    ])('takes a visible card at offset %i out of the tab order when the stage only fits %i either side', (offset, reach) => {
+      // On screen in part, so it stays in the accessibility tree and stays
+      // clickable; only Tab skips it.
+      const card = cardOf(renderCard({ offset, reach }).container)
+
+      expect(card.tabIndex).toBe(-1)
+      expect(card.getAttribute('aria-hidden')).toBeNull()
+      expect(card.style.pointerEvents).toBe('auto')
+    })
+
+    it('keeps the focused card in the tab order however little of the stage there is', () => {
+      expect(reachability({ offset: 0, reach: 0 })).toEqual({ tabIndex: 0, ariaHidden: null })
+    })
+
+    it('keeps a card exactly at the reach in the tab order', () => {
+      expect(reachability({ offset: 1, reach: 1 })).toEqual({ tabIndex: 0, ariaHidden: null })
+      expect(reachability({ offset: -1, reach: 1 })).toEqual({ tabIndex: 0, ariaHidden: null })
     })
   })
 

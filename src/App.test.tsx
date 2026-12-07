@@ -5,6 +5,7 @@ import { renderWithCalculator, calculator } from './test/renderWithCalculator'
 import { App } from './App'
 import { flowForGoal } from './lib/flow'
 import { GOALS, goalById } from './lib/goals'
+import { installResizeObserver } from './test/resizeObserver'
 
 // App owns two things nothing else does: the switch that maps each
 // FlowStep.id to its component (no `default`, no exhaustiveness check, so a
@@ -54,6 +55,8 @@ function activeRailIndex(): number {
 describe('App', () => {
   beforeEach(() => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+    // The goal carousel measures its stage to keep clipped cards out of the tab order.
+    installResizeObserver()
     scrollTo = vi.fn()
     vi.stubGlobal('scrollTo', scrollTo)
     replaceState = vi.spyOn(window.history, 'replaceState')
