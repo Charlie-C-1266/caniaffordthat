@@ -160,7 +160,12 @@
   --fs-h1-budget: 36px;
   --fs-h1-md: 38px;
   --fs-h1-lg: 52px;
-  --fs-result-headline: 42px;
+  /* Fluid on a phone (#361): at a fixed 42px, everyday headlines ran past
+     the result card at 320px ("£20,833/mo" by 30px, "£2,083/mo" by about
+     5px). 11vw reaches the 42px ceiling at about 382px, so every tablet and
+     desktop width renders exactly as before. ResultHeadline also caps the
+     size by the headline's own length, for figures too long even for this. */
+  --fs-result-headline: clamp(28px, 11vw, 42px);
 
   --fw-emphasis: 600;
   --fw-heading: 700;

@@ -19,7 +19,13 @@ export function ResultCard({ result, eyebrowColor, children }: ResultCardProps) 
     <Tile maxWidth={640} padding="0" style={{ overflow: 'hidden' }}>
       <VerdictBanner affordable={result.isAffordable} verdictText={result.verdictText} verdictSub={result.verdictSub} />
 
-      <div style={{ padding: '26px 30px 30px' }}>
+      {/*
+       * The side padding tightens on a phone, as every step tile's does
+       * (#316, --tile-padding-x in index.css): 30px a side left the result's
+       * headline, breakdown rows and projection table 214px at 320px; 22px
+       * gives them 230px. Desktop keeps 30px, the property's fallback.
+       */}
+      <div style={{ padding: '26px var(--tile-padding-x, 30px) 30px' }}>
         <ResultHeadline
           eyebrow={result.resultEyebrow}
           eyebrowColor={eyebrowColor}

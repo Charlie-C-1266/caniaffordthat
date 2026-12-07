@@ -168,6 +168,19 @@
   }
 }
 
+/*
+ * The result's month-by-month table (#397). At 320px its scroller is about
+ * 200px wide, and four columns at the desktop's 10px side padding spend 80px
+ * of that on padding alone, which pushed "% of goal" out of view. Halving it
+ * is part of what brings all four columns inside. Defined only here, so the
+ * table's `var(..., 10px)` fallback keeps desktop exactly as it was.
+ */
+@media (max-width: 600px) {
+  :root {
+    --projection-cell-padding-x: 5px;
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -248,6 +261,16 @@ body {
  * just inside instead and follows the same corner radius as the card.
  */
 .doc-scroller:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-glass-sm);
+}
+
+/*
+ * The result's projection table scroller (#397) takes the same ring, drawn
+ * inside its edge for the same reason: the box sits flush in its card.
+ */
+.projection-scroller:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
   border-radius: var(--radius-glass-sm);

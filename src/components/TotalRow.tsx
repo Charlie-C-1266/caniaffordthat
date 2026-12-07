@@ -1,13 +1,13 @@
-import { BreakdownRow } from './BreakdownRow'
+import { BreakdownRow, type BreakdownValueKind } from './BreakdownRow'
 
 /**
  * The emphasised, rule-topped bottom line of a BreakdownBox (amount left to
  * save / total monthly cost / total payable).
  *
- * `wrapValue` is passed straight through: SalaryFlip's bottom line is the one
- * total whose value is prose rather than a figure ("£1,200 to spare"), so it
- * needs to wrap. See BreakdownRow for why.
+ * `kind` is required and passed straight through, as on BreakdownRow: every
+ * total but one is a figure, and SalaryFlip's is prose ("£1,200 to spare"), so
+ * each call site says which. See BreakdownRow for why there is no default.
  */
-export function TotalRow({ label, value, wrapValue = false }: { label: string; value: string; wrapValue?: boolean }) {
-  return <BreakdownRow label={label} value={value} total wrapValue={wrapValue} />
+export function TotalRow({ label, value, kind }: { label: string; value: string; kind: BreakdownValueKind }) {
+  return <BreakdownRow label={label} value={value} kind={kind} total />
 }

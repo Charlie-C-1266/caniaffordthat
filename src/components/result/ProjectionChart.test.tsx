@@ -76,7 +76,7 @@ describe('ProjectionChart', () => {
     // what stops a 0-month span producing a division by zero.
     const projection: Projection = {
       kind: 'save',
-      points: [{ month: 0, value: 0, dateLabel: 'July 2026' }],
+      points: [{ month: 0, value: 0, dateLabel: 'July 2026', shortDateLabel: 'Jul 2026' }],
       target: 1000,
       months: 0,
       hasOverflow: false,

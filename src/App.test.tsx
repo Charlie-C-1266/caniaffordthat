@@ -182,7 +182,9 @@ describe('App', () => {
       expect(screen.getByRole('heading', { level: 2, name: /How do you want\s*to plan it\?/ })).toBeTruthy()
       // The result headline is a figure, so it is matched by shape rather
       // than spelled out — the copy is ResultHeadline's business.
-      expect(screen.getByRole('heading', { level: 2, name: /months? —/ })).toBeTruthy()
+      // `\s` rather than a space: the dash is joined to "months" by a no-break
+      // space (#361).
+      expect(screen.getByRole('heading', { level: 2, name: /months?\s—/ })).toBeTruthy()
 
       // Four questions where there were four separate h1s before, under the
       // one h1 that remains.
