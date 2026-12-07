@@ -150,3 +150,36 @@ test.describe('copy result link keyboard focus (#410)', () => {
     await expect(page.getByRole('button', { name: 'Link copied ✓' })).toBeFocused()
   })
 })
+
+/*
+ * #384. A link used to carry the goal date as a count of months from the day
+ * it was copied, so it slid later by every month before it was opened. It
+ * now carries the goal month itself, `goalDate`, which a recipient opening it
+ * months later sees unchanged.
+ */
+test.describe('copy result link keeps the goal date (#384)', () => {
+  test('a link copied in December 2026 and opened in March 2027 still aims for August 2027', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.clock.setFixedTime(new Date('2026-12-03T12:00:00'))
+    await page.goto('/?goalId=holiday&mode=save&saveFlavor=goal&itemName=Italy&itemPrice=3000&takeHome=2500&goalDate=2027-08')
+    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue('08-2027')
+    await page.getByRole('button', { name: 'Result', exact: true }).click()
+    await page.getByRole('button', { name: 'Copy result link' }).click()
+    // The goal-date field has a status region of its own, so this one is picked out by its text.
+    await expect(page.getByRole('status').filter({ hasText: 'Link copied' })).toBeAttached()
+    const link = await page.evaluate(() => navigator.clipboard.readText())
+    const params = new URL(link).searchParams
+    expect(params.get('goalDate')).toBe('2027-08')
+    expect(params.has('goalMonths')).toBe(false)
+
+    const later = await context.newPage()
+    await later.clock.setFixedTime(new Date('2027-03-15T12:00:00'))
+    await later.goto(link)
+    await expect(later.getByPlaceholder('MM-YYYY')).toHaveValue('08-2027')
+    await later.getByRole('button', { name: 'Result', exact: true }).click()
+    await later.getByText('Copy result link').waitFor()
+    // Five months left rather than eight, so £600 a month rather than £375.
+    await expect(later.getByText('To have £3,000 by August 2027', { exact: false })).toBeVisible()
+    await expect(later.getByText('£600', { exact: false }).first()).toBeVisible()
+  })
+})

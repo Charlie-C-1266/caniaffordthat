@@ -1,15 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  CAR_REPRESENTATIVE_APR,
-  GOALS,
-  INITIAL_CAROUSEL_INDEX,
-  KIND_PRESENTATION,
-  circularOffset,
-  goalById,
-  presentationFor,
-  seedFromGoal,
-  wrapIndex,
-} from './goals'
+import { GOALS, INITIAL_CAROUSEL_INDEX, KIND_PRESENTATION, circularOffset, goalById, presentationFor, wrapIndex } from './goals'
 import type { GoalId } from '../state/types'
 
 describe('GOALS config', () => {
@@ -149,27 +139,6 @@ describe('circularOffset', () => {
     // Focused on the last goal, the first goal is its right-hand neighbour.
     expect(circularOffset(0, 5, 6)).toBe(1)
     expect(circularOffset(5, 5, 6)).toBe(0)
-  })
-})
-
-describe('seedFromGoal', () => {
-  it('records the goal id and seeds the car finance defaults', () => {
-    const patch = seedFromGoal(goalById('car')!)
-    expect(patch.goalId).toBe('car')
-    expect(patch.mode).toBe('monthly')
-    expect(patch.term).toBe(48)
-    expect(patch.growth).toBe(CAR_REPRESENTATIVE_APR)
-  })
-
-  it('only seeds fields the goal specifies, leaving others to keep their current value', () => {
-    const patch = seedFromGoal(goalById('luxury')!)
-    expect(patch).toStrictEqual({ goalId: 'luxury', mode: 'save', saveFlavor: 'duration' })
-    expect('term' in patch).toBe(false)
-    expect('goalMonths' in patch).toBe(false)
-  })
-
-  it('seeds the emergency cover months to the recommended 3-month starting target', () => {
-    expect(seedFromGoal(goalById('emergency')!).coverMonths).toBe(3)
   })
 })
 

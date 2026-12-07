@@ -384,3 +384,33 @@ test.describe('a shared link cannot smuggle in a pay profile the UI would refuse
     })
   }
 })
+
+// #384: the goal month a link now carries, `goalDate`, is held to the same
+// line as the legacy `goalMonths`: what the goal-date field could show.
+test.describe('a shared goalDate is held to what the goal-date field can show (#384)', () => {
+  const HOLIDAY = '/?goalId=holiday&mode=save&saveFlavor=goal&itemPrice=1000&takeHome=2000'
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-03-15T12:00:00'))
+  })
+
+  test('a goal month already past is moved to next month', async ({ page }) => {
+    await page.goto(`${HOLIDAY}&goalDate=2027-01`)
+    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue('04-2027')
+  })
+
+  test('December 9999 is accepted as written', async ({ page }) => {
+    await page.goto(`${HOLIDAY}&goalDate=9999-12`)
+    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue('12-9999')
+  })
+
+  test('a malformed goalDate falls back to the default twelve months', async ({ page }) => {
+    await page.goto(`${HOLIDAY}&goalDate=2027-13`)
+    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue('03-2028')
+  })
+
+  test('goalDate wins over a legacy goalMonths in the same link', async ({ page }) => {
+    await page.goto(`${HOLIDAY}&goalMonths=20&goalDate=2027-08`)
+    await expect(page.getByPlaceholder('MM-YYYY')).toHaveValue('08-2027')
+  })
+})

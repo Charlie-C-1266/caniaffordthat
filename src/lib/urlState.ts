@@ -1,6 +1,6 @@
 import { DEFAULT_STATE } from '../state/defaults'
 import { GOALS } from './goals'
-import { goalMonthsCeiling, num } from './calculations'
+import { goalMonthsCeiling, monthYearFromMonths, monthsFromMonthYear, num } from './calculations'
 import { isMoneyValue, sanitiseItemName } from './fields'
 import { OFFERED_PENSION_ARRANGEMENTS, STUDENT_LOAN_PLANS, payProfileOf, takeHomeFor } from './payProfile'
 import { TERM_RANGES } from './vehicle'
@@ -71,7 +71,9 @@ export const STRING_FIELDS = [
  * bounds come from what that field can express: next month at the floor, and
  * December 9999 at the ceiling (`goalMonthsCeiling`). Its ceiling counts from
  * today, so it is resolved per hydration rather than frozen in this table;
- * see `numberFields` below.
+ * see `numberFields` below. It is only *read* from here, for links made
+ * before #384: a link is now written with the goal month itself, `goalDate`
+ * (see `GOAL_DATE` below).
  *
  * `growth` and `term` each drive more than one slider, so they're held here to
  * the widest of their sliders and narrowed to the one the shared goal and mode
@@ -175,6 +177,50 @@ function snapTo(value: number, { min, max = Infinity, step }: { min: number; max
  */
 const NUMERIC_PARAM = /^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/
 
+/**
+ * The shape of the `goalDate` param: the goal month as a four-digit year and
+ * two-digit month, `2027-08`.
+ *
+ * A link used to carry the goal as `goalMonths`, a count of months from
+ * *today*, and hydration counted them from the day it was opened. So the goal
+ * slid later by every month that passed before the link was opened: an
+ * August 2027 holiday shared in December 2026 read November 2027 when opened
+ * in March (#384). A link now carries the month itself, and the number of
+ * months is worked out from it when the link is opened, so it asks for more
+ * each month when fewer months are left, as it should.
+ *
+ * Year first, rather than the goal-date field's MM-YYYY: it is ISO 8601's
+ * calendar-month form, the format `<input type="month">` and most tools read,
+ * and it can't be mistaken for a day and month the way `08-2027` could by
+ * someone reading the link. The field's own MM-YYYY is a display format; the
+ * link is data.
+ *
+ * Exactly four digits of year, so the field's December 9999 ceiling holds and
+ * a year past it is refused rather than clamped. A malformed value is ignored,
+ * as the other params are, leaving the legacy `goalMonths` (or the default).
+ */
+const GOAL_DATE = /^(\d{4})-(\d{2})$/
+
+/** The goal month `months` from now, written for a link: `2027-08`. */
+function goalDateFromMonths(months: number): string {
+  return monthYearFromMonths(months).replace(/^(\d{2})-(\d+)$/, '$2-$1')
+}
+
+/**
+ * Months from now to a link's `goalDate`, or `null` if it isn't a real month
+ * in the `GOAL_DATE` shape. A month already past, or the current one, is held
+ * to next month, the earliest the goal-date field accepts: the link's date
+ * can't be kept, and the nearest goal the user could pick is the honest
+ * stand-in, at the higher monthly figure it needs.
+ */
+function monthsFromGoalDate(raw: string | null): number | null {
+  const match = GOAL_DATE.exec(raw?.trim() ?? '')
+  if (!match) return null
+  const months = monthsFromMonthYear(`${match[2]}-${match[1]}`)
+  if (months === null) return null
+  return clampTo(months, { min: 1, max: goalMonthsCeiling() })
+}
+
 // `carouselIndex` is intentionally *not* shared: on load it's derived from
 // `goalId` so a link always focuses the shared goal, regardless of where the
 // sharer happened to leave the carousel.
@@ -220,7 +266,8 @@ function isGoalId(value: string | null): value is GoalId {
  * Serialises the shared subset of state into query params for "Copy result
  * link". `goalId` is only included when a goal has been chosen; everything else
  * (mode, save flavour, the money fields, the numeric planning values) always
- * round-trips.
+ * round-trips. The goal date goes as the month itself, `goalDate`, never as
+ * the legacy `goalMonths` count (#384).
  */
 export function buildShareParams(state: CalculatorState): URLSearchParams {
   const params = new URLSearchParams()
@@ -236,7 +283,10 @@ export function buildShareParams(state: CalculatorState): URLSearchParams {
   params.set('pensionArrangement', state.pensionArrangement)
   params.set('pensionMode', state.pensionMode)
   for (const field of STRING_FIELDS) params.set(field, state[field])
-  for (const { key } of numberFields()) params.set(key, String(state[key]))
+  for (const { key } of numberFields()) {
+    if (key !== 'goalMonths') params.set(key, String(state[key]))
+  }
+  params.set('goalDate', goalDateFromMonths(state.goalMonths))
   return params
 }
 
@@ -330,6 +380,13 @@ export function hydrateStateFromUrl(search: string): CalculatorState {
     if (Number.isFinite(value)) state[field.key] = snapTo(value, field)
   }
 
+  // The goal month, if the link carries a usable one, wins over a legacy
+  // `goalMonths` read above (#384). Only a hand-made link carries both, as
+  // `buildShareParams` writes `goalDate` alone; a malformed `goalDate` leaves
+  // whatever `goalMonths` gave, or the default.
+  const goalMonthsFromDate = monthsFromGoalDate(params.get('goalDate'))
+  if (goalMonthsFromDate !== null) state.goalMonths = goalMonthsFromDate
+
   // The three re-clamps below narrow an already-snapped value, and every range
   // they narrow to is a whole number of months or a multiple of 0.5% offset
   // from the same floor as the range above, so clamping cannot knock a value
@@ -388,4 +445,27 @@ export function hydrateStateFromUrl(search: string): CalculatorState {
  */
 export function startOverUrl({ origin, pathname }: Pick<Location, 'origin' | 'pathname'> = window.location): string {
   return `${origin}${pathname}`
+}
+
+/**
+ * Drops a shared link's query string from the address bar, so a reload starts
+ * clean rather than re-hydrating the shared state over whatever the user has
+ * done since. "Start over" calls it, and so does picking a goal from the
+ * carousel (#414): the user has left the shared result behind either way,
+ * and before this a refresh after picking a new goal brought the old one back.
+ *
+ * Opening a link doesn't call it. The params stay until the user moves on,
+ * so reloading a shared result still shows that result.
+ *
+ * `replaceState`, not `pushState`, so Back doesn't return to the shared URL
+ * and re-hydrate it. A no-op when there is no query string, which keeps a
+ * goal pick on a plain visit from writing to history for nothing.
+ *
+ * The hash is dropped along with the query, as `startOverUrl` drops it: the
+ * calculator is one page and links to no fragment, so a hash on a shared link
+ * isn't something the user chose to keep.
+ */
+export function clearShareParams(): void {
+  if (window.location.search === '') return
+  window.history.replaceState({}, '', startOverUrl())
 }
