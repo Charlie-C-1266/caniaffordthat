@@ -126,6 +126,63 @@ for (const theme of ['dark', 'light'] as const) {
   })
 }
 
+// #387: the headline price, salary and take-home inputs keep their accent
+// underline whether focused or not, so with the ring suppressed a keyboard
+// user saw no change at all bar the caret. They now take the same ring, which
+// appears on the tile behind them, so it must contrast that by 3:1 — which is
+// also its contrast with how the input looked before it had focus.
+const HEADLINE_LINK = '/?goalId=big&itemName=Sofa&itemPrice=1200&takeHome=2000&grossSalary=30000'
+
+for (const theme of ['dark', 'light'] as const) {
+  for (const width of [320, 1280] as const) {
+    for (const mode of ['save', 'finance'] as const) {
+      test.describe(`headline money inputs at ${width}px (${theme} theme, ${mode} mode)`, () => {
+        test.use({ viewport: { width, height: 900 }, colorScheme: theme })
+
+        test('the price input shows a ring that contrasts the tile, and none before focus', async ({ page }) => {
+          await page.goto(`${HEADLINE_LINK}&mode=${mode}`)
+          const price = page.getByRole('spinbutton', { name: /^(What|How)/ })
+          await expect(price).toHaveCSS('outline-style', 'none')
+          await expectVisibleRing(page, price)
+        })
+
+        test('the take-home input shows a ring that contrasts the tile, and none before focus', async ({ page }) => {
+          await page.goto(`${HEADLINE_LINK}&mode=${mode}`)
+          const takeHome = page.getByLabel('Take-home pay / month')
+          await expect(takeHome).toHaveCSS('outline-style', 'none')
+          await expectVisibleRing(page, takeHome)
+        })
+
+        test('the salary input shows a ring that contrasts the tile, and none before focus', async ({ page }) => {
+          await page.goto(`${HEADLINE_LINK}&mode=${mode}&takeHomeMode=salary`)
+          const salary = page.getByLabel('Annual salary (before tax)')
+          await expect(salary).toHaveCSS('outline-style', 'none')
+          await expectVisibleRing(page, salary)
+        })
+      })
+    }
+  }
+}
+
+test('the small money fields keep their own cue: no ring, and the underline darkens on focus', async ({ page }) => {
+  await page.goto(`${HEADLINE_LINK}&mode=save`)
+  const housing = page.getByLabel('Housing (rent/mortgage)')
+  await housing.scrollIntoViewIfNeeded()
+  const idle = await housing.evaluate((element) => getComputedStyle(element).borderBottomColor)
+
+  await page.keyboard.press('Shift')
+  await housing.focus()
+
+  const focused = await housing.evaluate((element) => ({
+    focusVisible: element.matches(':focus-visible'),
+    outlineStyle: getComputedStyle(element).outlineStyle,
+    border: getComputedStyle(element).borderBottomColor,
+  }))
+  expect(focused.focusVisible).toBe(true)
+  expect(focused.outlineStyle).toBe('none')
+  expect(focused.border).not.toBe(idle)
+})
+
 test('a mouse click shows no focus ring', async ({ page }) => {
   await page.goto('/')
   const dot = page.getByRole('button', { name: 'Go to Vehicle' })

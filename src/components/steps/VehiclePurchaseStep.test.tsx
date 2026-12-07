@@ -508,6 +508,32 @@ describe('VehiclePurchaseStep Enter to advance', () => {
   })
 })
 
+// #339: the four chips used to sit in a row that couldn't wrap, which ran past
+// the card at 320px. They now wrap a pair at a time. The layout itself is
+// measured in e2e/vehicle-method-chips-narrow-viewport.spec.ts; this pins the
+// styles that make it, so a refactor can't silently drop them.
+describe('VehiclePurchaseStep method chips', () => {
+  afterEach(cleanup)
+
+  it('wraps the row, a pair of chips at a time, in the same order as before', () => {
+    renderStep()
+    const pairs = ['PCP', 'Bank loan'].map((label) => methodChip(label).parentElement as HTMLElement)
+    const row = pairs[0].parentElement as HTMLElement
+
+    expect(row.style.display).toBe('flex')
+    expect(row.style.flexWrap).toBe('wrap')
+    expect(row.style.gap).toBe('8px')
+    expect(pairs[1].parentElement).toBe(row)
+    for (const pair of pairs) {
+      expect(pair.style.display).toBe('flex')
+      expect(pair.style.gap).toBe('8px')
+      expect(pair.style.flex).toBe('1 1 120px')
+    }
+    expect([...pairs[0].children].map((chip) => chip.textContent)).toEqual(['Cash', 'PCP'])
+    expect([...pairs[1].children].map((chip) => chip.textContent)).toEqual(['Hire purchase', 'Bank loan'])
+  })
+})
+
 it('takes its tile padding from the properties that tighten on a phone (#316)', () => {
   renderStep()
   expect(tilePadding()).toBe('var(--tile-padding-y, 40px) var(--tile-padding-x, 44px)')

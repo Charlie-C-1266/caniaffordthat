@@ -39,8 +39,20 @@ interface MoneyInputProps {
   onChange: (value: string) => void
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
   accentColor: string
-  /** Border colour while unfocused. Pass the same value as `accentColor` for fields that should always show the accent (the hero price/take-home fields don't change on focus). */
+  /**
+   * Border colour while unfocused. Defaults to `accentColor`, so the
+   * underline is the same colour focused or not — which is why a field left
+   * on the default needs `focusRing` to show it has focus.
+   */
   idleColor?: string
+  /**
+   * Show the shared keyboard focus ring (`:focus-visible` in index.css,
+   * drawn in `--focus-ring`) instead of suppressing it. For the headline
+   * price, salary and take-home inputs, whose underline keeps the accent
+   * colour when focused and so gave no visible cue (#387). The small fields
+   * leave it off: their underline darkens from `idleColor` on focus.
+   */
+  focusRing?: boolean
   fontSize: string
   fontWeight?: number
   fontFamily?: string
@@ -80,6 +92,7 @@ export function MoneyInput({
   prefixTop,
   paddingBottom,
   paddingLeft,
+  focusRing = false,
 }: MoneyInputProps) {
   const [focused, setFocused] = useState(false)
 
@@ -132,7 +145,9 @@ export function MoneyInput({
           background: 'transparent',
           color: 'var(--text-primary)',
           fontFamily,
-          outline: 'none',
+          // Left unset with `focusRing`, so the global :focus-visible rule
+          // draws the ring; an inline `none` would beat it.
+          outline: focusRing ? undefined : 'none',
         }}
       />
     </div>
