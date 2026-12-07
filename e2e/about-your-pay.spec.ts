@@ -174,7 +174,7 @@ test.describe('About your pay', () => {
     await page.getByLabel('Step progress').getByRole('button', { name: 'Budget', exact: true }).click()
 
     // The payslip's TAKE-HOME line, derived from the salary and the profile.
-    const payslip = page.locator('div.mono').first()
+    const payslip = page.getByRole('group', { name: 'Each month' })
     await expect(payslip.getByText('TAKE-HOME', { exact: true }).locator('xpath=following-sibling::span')).toHaveText(DERIVED)
     // The stale figure is nowhere on the step.
     await expect(page.getByText('£2,393.30')).toHaveCount(0)
@@ -197,7 +197,7 @@ test.describe('About your pay', () => {
 // them already behave correctly — nothing here records a bug.
 
 /** The payslip box on the Budget step. */
-const payslip = (page: Page) => page.locator('div.mono').first()
+const payslip = (page: Page) => page.getByRole('group', { name: 'Each month' })
 
 /** `£2,916.67` or `−⁠£149.53` as a number, minus sign and word-joiner included. */
 const asNumber = (text: string) => Number(text.replace(/[^\d.]/g, '')) * (/[−-]/.test(text) ? -1 : 1)

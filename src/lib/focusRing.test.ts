@@ -19,11 +19,14 @@ function ruleBody(css: string, selector: string): string {
 }
 
 describe('focus ring', () => {
-  it.each([':focus-visible', '.doc-scroller:focus-visible'])('%s draws its ring in --focus-ring, not currentColor', (selector) => {
-    const body = ruleBody(indexCss, selector)
-    expect(body).toMatch(/outline:\s*2px solid var\(--focus-ring\);/)
-    expect(body).not.toMatch(/currentColor/i)
-  })
+  it.each([':focus-visible', '.doc-scroller:focus-visible', '.projection-scroller:focus-visible'])(
+    '%s draws its ring in --focus-ring, not currentColor',
+    (selector) => {
+      const body = ruleBody(indexCss, selector)
+      expect(body).toMatch(/outline:\s*2px solid var\(--focus-ring\);/)
+      expect(body).not.toMatch(/currentColor/i)
+    },
+  )
 
   it.each([':root', ":root[data-theme='light']"])('%s defines --focus-ring', (selector) => {
     expect(ruleBody(tokensCss, selector)).toMatch(/--focus-ring:\s*var\(--text-primary\);/)

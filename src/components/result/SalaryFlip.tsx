@@ -198,11 +198,11 @@ export function SalaryFlip({
       </div>
       <p style={{ fontSize: 'var(--fs-body)', color: 'var(--text-secondary)', margin: '0 0 12px', fontWeight: 500 }}>{subheadline}</p>
 
-      <BreakdownBox>
-        <BreakdownRow label="TAKE-HOME NEEDED" value={`${fmt(Math.round(requiredTakeHomeMonthly))}/mo`} />
-        <BreakdownRow label="SALARY NEEDED" value={`${fmt(requiredGross)}/yr`} />
-        {currentRow && <BreakdownRow label={currentRow.label} value={currentRow.value} />}
-        <TotalRow label={totalLabel} value={totalValue} wrapValue />
+      <BreakdownBox label="Salary breakdown">
+        <BreakdownRow label="TAKE-HOME NEEDED" value={`${fmt(Math.round(requiredTakeHomeMonthly))}/mo`} kind="figure" />
+        <BreakdownRow label="SALARY NEEDED" value={`${fmt(requiredGross)}/yr`} kind="figure" />
+        {currentRow && <BreakdownRow label={currentRow.label} value={currentRow.value} kind="figure" />}
+        <TotalRow label={totalLabel} value={totalValue} kind="text" />
       </BreakdownBox>
 
       <div

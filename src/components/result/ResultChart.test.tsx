@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { ResultChart } from './ResultChart'
 import { budgetBreakdown } from '../../lib/budgetSplit'
 import { CHART_MONTHS_CAP, type Projection } from '../../lib/projection'
 import { DEFAULT_STATE } from '../../state/defaults'
+import { installResizeObserver } from '../../test/resizeObserver'
 
 // ResultChart's children are each tested directly (BudgetDonut.test.tsx,
 // ProjectionChart.test.tsx, ProjectionTable.test.tsx); what has no coverage is
@@ -27,9 +28,9 @@ function projection(overrides: Partial<Projection> = {}): Projection {
   return {
     kind: 'save',
     points: [
-      { month: 0, value: 0, dateLabel: 'September 2026' },
-      { month: 1, value: 400, dateLabel: 'October 2026' },
-      { month: 2, value: 800, dateLabel: 'November 2026' },
+      { month: 0, value: 0, dateLabel: 'September 2026', shortDateLabel: 'Sept 2026' },
+      { month: 1, value: 400, dateLabel: 'October 2026', shortDateLabel: 'Oct 2026' },
+      { month: 2, value: 800, dateLabel: 'November 2026', shortDateLabel: 'Nov 2026' },
     ],
     target: 8000,
     months: MONTHS,
@@ -62,6 +63,7 @@ const tableIsShown = () => screen.queryByText('% of goal') !== null
 const captionText = () => `Showing the first ${CHART_MONTHS_CAP} months — the full term is ${MONTHS} months.`
 
 describe('ResultChart', () => {
+  beforeEach(installResizeObserver)
   afterEach(cleanup)
 
   describe('with no projection to show', () => {

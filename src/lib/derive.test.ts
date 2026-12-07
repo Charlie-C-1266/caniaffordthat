@@ -389,7 +389,7 @@ describe('deriveResult', () => {
       // The reassuring line must not survive alongside a "No".
       expect(result.verdictSub).not.toMatch(/gets you there by/)
       // The timeline itself is kept, so the arithmetic stays visible.
-      expect(result.headline).toContain('1 month')
+      expect(result.headline).toContain('1\u00a0month')
       expect(result.subheadline).toBe("Saving £5,000/month, you'll reach £500 by then.")
     })
 
@@ -942,7 +942,7 @@ describe('deriveResult — the breakdown rows', () => {
       expect(result.contribution).toBe(375)
       expect(result.months).toBe(8)
       expect(result.subheadline).toContain('Saving £375/month')
-      expect(result.headline).toContain('8 months')
+      expect(result.headline).toContain('8\u00a0months')
     })
 
     it.each([
@@ -1159,8 +1159,8 @@ describe('deriveResult — infeasible and boundary plans', () => {
     )
 
     expect(result?.isFeasible).toBe(true)
-    expect(result?.headline).toContain('1 month')
-    expect(result?.headline).not.toContain('1 months')
+    expect(result?.headline).toContain('1\u00a0month')
+    expect(result?.headline).not.toContain('1\u00a0months')
   })
 
   it('says "1 month" in the singular for the emergency fund too', () => {
@@ -1178,8 +1178,25 @@ describe('deriveResult — infeasible and boundary plans', () => {
     )
 
     expect(result?.isFeasible).toBe(true)
-    expect(result?.headline).toContain('1 month')
-    expect(result?.headline).not.toContain('1 months')
+    expect(result?.headline).toContain('1\u00a0month')
+    expect(result?.headline).not.toContain('1\u00a0months')
+  })
+
+  // #361: at 320px "3 months — February 2027" broke over four lines with the
+  // dash alone on one. Both how-long headlines now break only after the dash.
+  it.each([
+    ['a how-long saving plan', { goalId: 'big' as const, itemPrice: '1000', monthlyAmount: '100' }],
+    ['the emergency fund', { goalId: 'emergency' as const, housing: '500', coverMonths: 3, monthlyAmount: '100' }],
+  ])('joins the dash to the words before it in %s’s headline', (_name, overrides) => {
+    const result = deriveResult(makeState({ mode: 'save', saveFlavor: 'duration', takeHome: '2000', rateMode: 'amount', ...overrides }))
+    const headline = result?.headline ?? ''
+
+    // A no-break space before the dash, so it can't start a line.
+    expect(headline).toMatch(/\d\u00a0months\u00a0— /)
+    // The only ordinary space is the one after the dash: the one place it may
+    // break, into "N months —" and "Month Year".
+    expect(headline.split(' ')).toHaveLength(2)
+    expect(headline.split(' ')[0].endsWith('—')).toBe(true)
   })
 
   it('says you can afford it now when savings already cover the price', () => {
@@ -1252,7 +1269,7 @@ describe('deriveResult — infeasible and boundary plans', () => {
       )!
       expect(result.target).toBe(1)
       expect(result.contribution).toBe(200)
-      expect(result.headline).toBe('1 month — August 2026')
+      expect(result.headline).toBe('1\u00a0month\u00a0— August\u00a02026')
       expect(result.subheadline).toBe("Saving £200/month, you'll reach £1,000 by then.")
     })
 
@@ -1349,7 +1366,7 @@ describe('deriveResult — saving plans at the 600-month and 5-year limits', () 
       const result = deriveResult(hydrateStateFromUrl(poundAMonthLink(600)))!
       expect(result.isFeasible).toBe(true)
       expect(result.months).toBe(600)
-      expect(result.headline).toBe('600 months — July 2076')
+      expect(result.headline).toBe('600\u00a0months\u00a0— July\u00a02076')
       expect(result.subheadline).toBe("Saving £1/month, you'll reach £600 by then.")
       expect(result.verdictSub).toBe("That's over 5 years — try saving more each month.")
       expect(result.verdictSub).not.toMatch(/lower the price/)
@@ -1358,7 +1375,7 @@ describe('deriveResult — saving plans at the 600-month and 5-year limits', () 
     })
 
     it('keeps 599 months feasible and calls £601 never reachable', () => {
-      expect(deriveResult(hydrateStateFromUrl(poundAMonthLink(599)))!.headline).toBe('599 months — June 2076')
+      expect(deriveResult(hydrateStateFromUrl(poundAMonthLink(599)))!.headline).toBe('599\u00a0months\u00a0— June\u00a02076')
       const past = deriveResult(hydrateStateFromUrl(poundAMonthLink(601)))!
       expect(past.isFeasible).toBe(false)
       expect(past.headline).toBe('')
@@ -1510,7 +1527,7 @@ describe('deriveResult — saving plans at the 600-month and 5-year limits', () 
       const result = deriveResult(slowCushion({ coverMonths: 1, rate: 1 }))!
       expect(result.isAffordable).toBe(false)
       expect(result.verdictText).toBe('This one will take time.')
-      expect(result.headline).toBe('100 months — November 2034')
+      expect(result.headline).toBe('100\u00a0months\u00a0— November\u00a02034')
       expect(result.projection).not.toBeNull()
     })
 

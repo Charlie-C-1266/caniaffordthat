@@ -54,7 +54,7 @@ test.describe('calculator heading structure', () => {
     await expect(h1s(page)).toHaveCount(1)
     // The headline is a figure, so it is matched by shape — the copy belongs
     // to ResultHeadline.
-    await expect(page.getByRole('heading', { level: 2, name: /months? —/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /months?\s—/ })).toBeVisible()
 
     // The whole outline, so a heading at a level that skips one (an h3 with
     // no h2 above it) fails here too, not just a stray h1.

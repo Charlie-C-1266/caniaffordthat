@@ -24,8 +24,8 @@ describe('BreakdownBox', () => {
 
   it('renders its children', () => {
     const { container } = render(
-      <BreakdownBox>
-        <BreakdownRow label="SPARE CASH" value="£420" />
+      <BreakdownBox label="Plan breakdown">
+        <BreakdownRow label="SPARE CASH" value="£420" kind="figure" />
       </BreakdownBox>,
     )
 
@@ -37,7 +37,7 @@ describe('BreakdownBox', () => {
   it('renders the heading when one is provided', () => {
     const { container } = render(
       <BreakdownBox heading="Monthly costs">
-        <BreakdownRow label="FUEL" value="£90" />
+        <BreakdownRow label="FUEL" value="£90" kind="figure" />
       </BreakdownBox>,
     )
 
@@ -50,8 +50,8 @@ describe('BreakdownBox', () => {
 
   it('renders no heading element at all when the heading is omitted', () => {
     const { container } = render(
-      <BreakdownBox>
-        <BreakdownRow label="FUEL" value="£90" />
+      <BreakdownBox label="Plan breakdown">
+        <BreakdownRow label="FUEL" value="£90" kind="figure" />
       </BreakdownBox>,
     )
 
@@ -65,21 +65,23 @@ describe('BreakdownBox', () => {
   it('renders no heading element when the heading is an empty string', () => {
     const { container } = render(
       <BreakdownBox heading="">
-        <BreakdownRow label="FUEL" value="£90" />
+        <BreakdownRow label="FUEL" value="£90" kind="figure" />
       </BreakdownBox>,
     )
 
     const children = Array.from(box(container).children)
     expect(children).toHaveLength(1)
     expect(children[0].textContent).toBe('FUEL£90')
+    // Nor a name pointing at a heading that isn't there.
+    expect(box(container).hasAttribute('aria-labelledby')).toBe(false)
   })
 
   it('lays out a heading, rows and a bottom line in the order they are written', () => {
     const { container } = render(
       <BreakdownBox heading="The deal">
-        <BreakdownRow label="CAR" value="£14,750" />
-        <BreakdownRow label="DEPOSIT / PART-EX" value="£2,500" />
-        <TotalRow label="DUE UPFRONT" value="£2,500" />
+        <BreakdownRow label="CAR" value="£14,750" kind="text" />
+        <BreakdownRow label="DEPOSIT / PART-EX" value="£2,500" kind="figure" />
+        <TotalRow label="DUE UPFRONT" value="£2,500" kind="figure" />
       </BreakdownBox>,
     )
 
@@ -91,5 +93,58 @@ describe('BreakdownBox', () => {
       'DEPOSIT / PART-EX£2,500',
       'DUE UPFRONT£2,500',
     ])
+  })
+
+  // #332: the boxes were unlabelled divs, so a screen reader went from one set
+  // of figures into the next with nothing to say which it was in, and the e2e
+  // specs could only find them by their `mono` font class and their order.
+  describe('its accessible name (#332)', () => {
+    it('is a group named by its heading when it has one', () => {
+      render(
+        <BreakdownBox heading="The deal">
+          <BreakdownRow label="CAR" value="£14,750" kind="text" />
+        </BreakdownBox>,
+      )
+
+      const group = screen.getByRole('group', { name: 'The deal' })
+      // Named by the visible heading itself, not a copy of its text, so the
+      // two can't drift apart.
+      const headingId = group.getAttribute('aria-labelledby') ?? ''
+      expect(headingId).not.toBe('')
+      expect(document.getElementById(headingId)?.textContent).toBe('The deal')
+      expect(group.hasAttribute('aria-label')).toBe(false)
+    })
+
+    it('is a group named by its label when it has no heading', () => {
+      render(
+        <BreakdownBox label="Plan breakdown">
+          <BreakdownRow label="GOAL" value="Sofa — £1,200" kind="text" />
+        </BreakdownBox>,
+      )
+
+      const group = screen.getByRole('group', { name: 'Plan breakdown' })
+      expect(group.getAttribute('aria-label')).toBe('Plan breakdown')
+      expect(group.hasAttribute('aria-labelledby')).toBe(false)
+      // The label is read out, not shown.
+      expect(screen.queryByText('Plan breakdown')).toBeNull()
+    })
+
+    it('gives two headed boxes on one card names of their own', () => {
+      // The vehicle card's pair: each heading needs its own id, or both boxes
+      // would be named by whichever came first.
+      render(
+        <>
+          <BreakdownBox heading="Monthly costs">
+            <BreakdownRow label="FUEL" value="£90" kind="figure" />
+          </BreakdownBox>
+          <BreakdownBox heading="The deal">
+            <BreakdownRow label="CAR" value="£14,750" kind="text" />
+          </BreakdownBox>
+        </>,
+      )
+
+      expect(screen.getByRole('group', { name: 'Monthly costs' }).textContent).toContain('FUEL')
+      expect(screen.getByRole('group', { name: 'The deal' }).textContent).toContain('CAR')
+    })
   })
 })

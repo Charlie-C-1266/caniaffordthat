@@ -1,9 +1,9 @@
-// jsdom implements no ResizeObserver at all, and the docs' scroll containers
-// use one to tell whether they currently overflow (src/hooks/useOverflowX.ts).
-// Without a stub, every test that renders a DataTable or a Formula throws
-// "ResizeObserver is not defined" — so this is installed by the three docs
-// test files, the same way useStepObserver.test.tsx stubs
-// IntersectionObserver for itself.
+// jsdom implements no ResizeObserver at all, and the scroll containers — the
+// docs' tables and formulas, and the result's projection table — use one to
+// tell whether they currently overflow (src/hooks/useOverflow.ts). Without a
+// stub, every test that renders one of them throws "ResizeObserver is not
+// defined" — so this is installed by the test files that do, the same way
+// useStepObserver.test.tsx stubs IntersectionObserver for itself.
 //
 // Kept out of the bundle and of coverage (vite.config.ts excludes src/test/**).
 
