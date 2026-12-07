@@ -3,12 +3,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { renderWithCalculator, calculator } from '../../test/renderWithCalculator'
 import { GoalPickerStep } from './GoalPickerStep'
-import { CAR_REPRESENTATIVE_APR, GOALS, INITIAL_CAROUSEL_INDEX, circularOffset, seedFromGoal, type Goal } from '../../lib/goals'
+import { CAR_REPRESENTATIVE_APR, GOALS, INITIAL_CAROUSEL_INDEX, circularOffset, type Goal } from '../../lib/goals'
+import { seedFromGoal } from '../../lib/goalSeed'
+import { DEFAULT_STATE } from '../../state/defaults'
 import type { CalculatorState } from '../../state/types'
 import { installResizeObserver, resizeObserved } from '../../test/resizeObserver'
 
 // The carousel's pure helpers (`wrapIndex`, `circularOffset`, `seedFromGoal`)
-// are covered in lib/goals.test.ts; the component's own state wiring around
+// are covered in lib/goals.test.ts and lib/goalSeed.test.ts; the component's own state wiring around
 // them had no coverage at all. What's tested here is the timing- and
 // internal-state-driven behaviour e2e can't reach at this granularity: the
 // auto-rotate lifecycle (engage / hover / goal-picked / reduced-motion), the
@@ -258,6 +260,20 @@ describe('GoalPickerStep', () => {
       expect(calculator().state.mode).toBe('monthly')
       expect(calculator().state.term).toBe(48)
       expect(calculator().state.growth).toBe(CAR_REPRESENTATIVE_APR)
+    })
+
+    it("resets the car's APR and term when another goal is picked after it (#377)", () => {
+      renderPicker()
+      fireEvent.click(cardFor(CAR))
+      expect(calculator().state.growth).toBe(CAR_REPRESENTATIVE_APR)
+
+      fireEvent.click(dotFor(HOLIDAY))
+      fireEvent.click(cardFor(HOLIDAY))
+      expect(calculator().state.goalId).toBe(HOLIDAY.id)
+      // The holiday seeds neither, so both go back to the defaults rather
+      // than keeping the car's 10% as "Expected savings interest".
+      expect(calculator().state.growth).toBe(DEFAULT_STATE.growth)
+      expect(calculator().state.term).toBe(DEFAULT_STATE.term)
     })
 
     it('holds the scroll back for a beat rather than jumping straight on', () => {

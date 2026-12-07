@@ -8,7 +8,8 @@ import { StartButton } from './goalPicker/StartButton'
 import { useCardReach } from './goalPicker/useCardReach'
 import { prefersReducedMotion } from '../../lib/motion'
 import { useCalculator } from '../../state/calculatorContext'
-import { GOALS, circularOffset, seedFromGoal, wrapIndex, type Goal } from '../../lib/goals'
+import { GOALS, circularOffset, wrapIndex, type Goal } from '../../lib/goals'
+import { seedFromGoal } from '../../lib/goalSeed'
 import type { DivRefCallback } from '../../lib/refs'
 
 interface GoalPickerStepProps {

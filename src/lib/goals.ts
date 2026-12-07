@@ -45,9 +45,23 @@ interface GoalBase {
   namePlaceholder?: string
   /** Heading above the price input, e.g. "How much is the car?". Absent for the price-less emergency fund. */
   priceHeadline?: string
-  /** Seeds applied to state on selection (see `seedFromGoal`). Absent seeds keep the current default. */
-  seeds: Partial<Pick<CalculatorState, 'mode' | 'saveFlavor' | 'goalMonths' | 'term' | 'growth' | 'coverMonths'>>
+  /**
+   * Seeds applied to state on selection (see `seedFromGoal` in goalSeed.ts).
+   * A seedable field the goal leaves out is reset to its `DEFAULT_STATE`
+   * value on selection, not kept from the previous goal (#377).
+   */
+  seeds: GoalSeeds
 }
+
+/**
+ * The planning fields a goal can seed. Selecting any goal resets every one of
+ * them, to the goal's seed or else the default, so the set is named once here
+ * and goalSeed.ts's table of defaults is checked against it by the compiler.
+ */
+export type SeedableField = 'mode' | 'saveFlavor' | 'goalMonths' | 'term' | 'growth' | 'coverMonths'
+
+/** A goal's seeds: any subset of the seedable planning fields. */
+export type GoalSeeds = Partial<Pick<CalculatorState, SeedableField>>
 
 /** A priced goal, saved up for or financed through the standard steps. */
 export interface StandardGoal extends GoalBase {
@@ -314,15 +328,4 @@ export function wrapIndex(index: number, length: number = GOALS.length): number 
 export function circularOffset(i: number, center: number, length: number = GOALS.length): number {
   const forward = wrapIndex(i - center, length)
   return forward > length / 2 ? forward - length : forward
-}
-
-/**
- * The state patch applied when a goal is selected: records the goal and seeds
- * mode, save flavour, and the numeric planning defaults from its config. Fields
- * the goal doesn't seed are omitted so the current value (or default) is kept.
- * Pure so it can be unit-tested and reused by both the carousel and the
- * shared-link hydration.
- */
-export function seedFromGoal(goal: Goal): Partial<CalculatorState> {
-  return { goalId: goal.id, ...goal.seeds }
 }

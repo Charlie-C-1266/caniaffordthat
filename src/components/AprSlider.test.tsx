@@ -4,7 +4,8 @@ import { screen, cleanup, fireEvent } from '@testing-library/react'
 import { AprSlider } from './AprSlider'
 import { renderWithCalculator, calculator } from '../test/renderWithCalculator'
 import { APR_RANGE } from '../lib/sliderRanges'
-import { CAR_REPRESENTATIVE_APR, goalById, seedFromGoal } from '../lib/goals'
+import { CAR_REPRESENTATIVE_APR, goalById } from '../lib/goals'
+import { seedFromGoal } from '../lib/goalSeed'
 
 // The APR slider both finance steps share. What matters is that it drives
 // `growth`, and that its bounds are APR_RANGE, the same range a shared link is
