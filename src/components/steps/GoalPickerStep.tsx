@@ -10,6 +10,7 @@ import { prefersReducedMotion } from '../../lib/motion'
 import { useCalculator } from '../../state/calculatorContext'
 import { GOALS, circularOffset, wrapIndex, type Goal } from '../../lib/goals'
 import { seedFromGoal } from '../../lib/goalSeed'
+import { clearShareParams } from '../../lib/urlState'
 import type { DivRefCallback } from '../../lib/refs'
 
 interface GoalPickerStepProps {
@@ -78,6 +79,11 @@ export function GoalPickerStep({ index, panelRef, wrapperRef, scrollToIndex }: G
   const select = (goal: Goal) => {
     setEngaged(true)
     setFields(seedFromGoal(goal))
+    // Picking a goal leaves any shared link's result behind, so its params
+    // go too: left in the address bar, a reload would bring the shared goal
+    // back over the one just picked (#414). Every way of picking (card,
+    // "Get started", Enter, after "Pick another goal") comes through here.
+    clearShareParams()
     // At most one pending scroll. Two selections inside the delay — the
     // focused card clicked twice, or Enter pressed twice — would otherwise
     // each schedule one, and the second could land after the user has

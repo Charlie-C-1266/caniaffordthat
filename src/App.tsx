@@ -16,6 +16,7 @@ import { ThemeToggle } from './components/ThemeToggle'
 import { flowForGoal, type FlowStep } from './lib/flow'
 import { goalById } from './lib/goals'
 import { accentColorFor } from './lib/mode'
+import { clearShareParams } from './lib/urlState'
 
 /** Fixed top-right button row — both share this single positioning context rather than guessing pixel offsets against each other. */
 function TopRightControls({ onReset }: { onReset: () => void }) {
@@ -86,7 +87,7 @@ export function App() {
     // If this page was opened via a shared result link, drop the query
     // params too — otherwise a refresh after "Start over" would silently
     // re-hydrate the old shared state.
-    window.history.replaceState({}, '', window.location.pathname)
+    clearShareParams()
     scrollToIndex(0)
   }
 

@@ -770,4 +770,70 @@ describe('GoalPickerStep', () => {
       expect(document.activeElement).not.toBe(cta)
     })
   })
+
+  /*
+   * #414. After opening a shared link, picking a goal left the link's query
+   * string in the address bar, so a reload brought the shared goal back over
+   * the one just picked. Every way of picking has to drop it.
+   */
+  describe('picking a goal on a page opened from a shared link (#414)', () => {
+    const SHARED = '/?goalId=big&itemName=Sofa&itemPrice=1500&takeHome=2000'
+
+    /** Opens the picker as a shared link would leave it: the params in the URL and the state hydrated from them. */
+    function openShared() {
+      window.history.replaceState({}, '', SHARED)
+      renderPicker()
+      expect(calculator().state.goalId).toBe('big')
+      expect(window.location.search).not.toBe('')
+    }
+
+    afterEach(() => {
+      window.history.replaceState({}, '', '/')
+    })
+
+    it('drops the params when a card is clicked', () => {
+      openShared()
+      fireEvent.click(dotFor(HOLIDAY))
+      expect(window.location.search).not.toBe('') // focusing a card isn't picking it
+      fireEvent.click(cardFor(HOLIDAY))
+      expect(calculator().state.goalId).toBe(HOLIDAY.id)
+      expect(window.location.search).toBe('')
+    })
+
+    it('drops the params when "Get started" is pressed', () => {
+      openShared()
+      fireEvent.click(dotFor(HOLIDAY))
+      fireEvent.click(ctaFor(HOLIDAY))
+      expect(calculator().state.goalId).toBe(HOLIDAY.id)
+      expect(window.location.search).toBe('')
+    })
+
+    it('drops the params when Enter picks the focused card', () => {
+      openShared()
+      fireEvent.click(dotFor(HOLIDAY))
+      // As above, jsdom doesn't turn Enter on a button into a click, so the
+      // click the browser would fire is fired by hand; the e2e spec presses
+      // the key for real.
+      const card = cardFor(HOLIDAY)
+      fireEvent.keyDown(card, { key: 'Enter' })
+      fireEvent.click(card)
+      expect(window.location.search).toBe('')
+    })
+
+    it('drops the params when the goal the link carried is picked again', () => {
+      openShared()
+      const big = GOALS.find((goal) => goal.id === 'big')!
+      fireEvent.click(ctaFor(big))
+      expect(calculator().state.goalId).toBe('big')
+      expect(window.location.search).toBe('')
+    })
+
+    it('keeps the params while nothing is picked, so a reload still shows the shared result', () => {
+      openShared()
+      fireEvent.click(dotFor(HOLIDAY))
+      fireEvent.click(arrow('Next goal'))
+      advanceBy(AUTO_ROTATE_MS * 2)
+      expect(window.location.search).toBe(SHARED.slice(1))
+    })
+  })
 })

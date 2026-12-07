@@ -246,7 +246,8 @@ describe('App', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Start over' }))
 
-      expect(replaceState).toHaveBeenCalledWith({}, '', '/')
+      expect(replaceState).toHaveBeenCalledWith({}, '', `${window.location.origin}/`)
+      expect(window.location.search).toBe('')
       expect(scrollTo).toHaveBeenCalled()
       expect(replaceState.mock.invocationCallOrder[0]).toBeLessThan(scrollTo.mock.invocationCallOrder[0])
     })

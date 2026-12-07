@@ -389,3 +389,26 @@ export function hydrateStateFromUrl(search: string): CalculatorState {
 export function startOverUrl({ origin, pathname }: Pick<Location, 'origin' | 'pathname'> = window.location): string {
   return `${origin}${pathname}`
 }
+
+/**
+ * Drops a shared link's query string from the address bar, so a reload starts
+ * clean rather than re-hydrating the shared state over whatever the user has
+ * done since. "Start over" calls it, and so does picking a goal from the
+ * carousel (#414): the user has left the shared result behind either way,
+ * and before this a refresh after picking a new goal brought the old one back.
+ *
+ * Opening a link doesn't call it. The params stay until the user moves on,
+ * so reloading a shared result still shows that result.
+ *
+ * `replaceState`, not `pushState`, so Back doesn't return to the shared URL
+ * and re-hydrate it. A no-op when there is no query string, which keeps a
+ * goal pick on a plain visit from writing to history for nothing.
+ *
+ * The hash is dropped along with the query, as `startOverUrl` drops it: the
+ * calculator is one page and links to no fragment, so a hash on a shared link
+ * isn't something the user chose to keep.
+ */
+export function clearShareParams(): void {
+  if (window.location.search === '') return
+  window.history.replaceState({}, '', startOverUrl())
+}
