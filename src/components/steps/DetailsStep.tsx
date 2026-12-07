@@ -46,6 +46,10 @@ export function DetailsStep({ index, panelRef, wrapperRef, scrollToIndex }: Deta
   // The "Goal title" label is a real <label>, so this is a plain htmlFor/id
   // pair, as LabeledMoneyField already does for the small fields.
   const nameInputId = useId()
+  // The element the step's question is rendered as — see the comment at the
+  // call site. A goal with a `priceHeadline` already renders that as the
+  // step's one h2, so its question stays a plain div.
+  const StepQuestion = goal?.priceHeadline ? 'div' : 'h2'
 
   const handlePriceChange = (value: string) => {
     setField('itemPrice', value)
@@ -110,10 +114,22 @@ export function DetailsStep({ index, panelRef, wrapperRef, scrollToIndex }: Deta
                   <Eyebrow color={accent} marginBottom={2}>
                     Step {index} — {goal.tag}
                   </Eyebrow>
-                  <div style={{ fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {/*
+                   * The step's question. An <h2> only when the goal has no
+                   * `priceHeadline`, because that block renders the step's h2
+                   * when there is one and a step must not have two (#168).
+                   *
+                   * Today that means the emergency fund, whose question
+                   * ("How big a cushion?") was a plain <div>, so a screen
+                   * reader's heading list jumped from the h1 straight to the
+                   * Budget step's h2 and the step was missing from the page
+                   * outline altogether (#396). `margin: 0` keeps it looking
+                   * exactly as it did — a UA h2 margin would move it.
+                   */}
+                  <StepQuestion style={{ fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
                     {presentation.heading ?? goal.name}
                     {presentation.hint !== null && <InfoHint text={presentation.hint} />}
-                  </div>
+                  </StepQuestion>
                 </div>
               </div>
 

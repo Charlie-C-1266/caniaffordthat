@@ -514,3 +514,52 @@ it('takes its tile padding from the properties that tighten on a phone (#316)', 
   renderStandardDetails('big')
   expect(tilePadding()).toBe('var(--tile-padding-y, 46px) var(--tile-padding-x, 44px)')
 })
+
+/*
+ * #396. The emergency fund is the one goal with no `priceHeadline`, so its
+ * question ("How big a cushion?") was the one step question left as a plain
+ * <div>: a screen reader's heading list jumped from the h1 straight to the
+ * Budget step's h2, and step 1 was missing from the page outline. Every other
+ * goal gets its h2 from the price headline, and a step must not have two.
+ */
+/** The emergency fund's "?" hint, which names its own button (InfoHint's aria-label). */
+const EMERGENCY_HINT = 'A common rule of thumb is 3–6 months of essential spending set aside.'
+
+describe("the step's question is a heading (#396)", () => {
+  // Both ends: `screen` queries the whole document, so a render left mounted
+  // by an earlier block would be counted among this step's headings.
+  beforeEach(cleanup)
+  afterEach(cleanup)
+
+  it('makes the emergency fund question an h2, since it has no price headline', () => {
+    renderEmergencyDetails()
+
+    const heading = screen.getByRole('heading', { level: 2, name: /How big a cushion\?/ })
+    expect(heading.tagName).toBe('H2')
+    // Exactly one h2 on the step, not two.
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1)
+  })
+
+  it('leaves it looking exactly as it did: 18px, weight 800, no heading margin', () => {
+    renderEmergencyDetails()
+    const heading = screen.getByRole('heading', { level: 2, name: /How big a cushion\?/ })
+
+    expect(heading.style.fontSize).toBe('18px')
+    expect(heading.style.fontWeight).toBe('800')
+    // A UA h2 margin would push the question down; this holds it at zero.
+    expect(heading.style.margin).toBe('0px')
+    // The "?" hint stays inline beside the title.
+    expect(heading.style.display).toBe('flex')
+    expect(within(heading).getByRole('button', { name: EMERGENCY_HINT })).toBeDefined()
+  })
+
+  it.each(['big', 'holiday', 'luxury', 'car'] as const)("leaves %s with its price headline as the step's only h2", (goalId) => {
+    renderStandardDetails(goalId)
+
+    const headings = screen.getAllByRole('heading', { level: 2 })
+    expect(headings).toHaveLength(1)
+    // The price question, not the step title above it.
+    expect(headings[0].textContent).not.toContain('Step')
+    expect(headings[0].style.fontSize).toBe('var(--fs-input-md)')
+  })
+})

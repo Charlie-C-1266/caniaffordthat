@@ -80,6 +80,46 @@ test.describe('calculator heading structure', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'What will it cost to keep on the road?' })).toBeVisible()
   })
 
+  /*
+   * #396. The emergency fund is the only goal with no price question, so its
+   * step 1 ("How big a cushion?") was a plain <div> and the heading list
+   * jumped from the h1 straight to the Budget step's h2 — the step was
+   * missing from the outline entirely.
+   */
+  test("the emergency fund's own question is in the outline", async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Go to Emergency fund' }).click()
+    await page.getByRole('button', { name: 'Get started with Emergency fund', exact: true }).click()
+    // Essentials live on this step for the fund; a figure here opens the rest
+    // of the flow, so the whole outline can be read.
+    await page.locator('input[type="number"]').nth(0).fill('1000')
+    await page.getByRole('button', { name: 'Budget', exact: true }).click()
+    await page.getByLabel('Take-home pay / month').fill('3000')
+    await page.getByRole('button', { name: 'Result', exact: true }).click()
+    await page.getByText('Copy result link').waitFor()
+
+    await expect(h1s(page)).toHaveCount(1)
+    await expect(page.getByRole('heading', { level: 2, name: 'How big a cushion?' })).toBeVisible()
+
+    // The exact list: one h1, then an h2 for every step including step 1.
+    const headings = await outline(page)
+    expect(headings[0]).toBe(`h1 ${LANDING_QUESTION}`)
+    expect(headings).toContain('h2 How big a cushion?')
+    // The exact list. `outline` reads textContent, so the Plan question's
+    // <br> leaves no space ("wantto") — the accessible name, which a browser
+    // does normalise, is asserted above and in the save-flow test.
+    expect(headings.slice(0, 4)).toEqual([
+      `h1 ${LANDING_QUESTION}`,
+      'h2 How big a cushion?',
+      "h2 What's coming in?",
+      'h2 How do you wantto plan it?',
+    ])
+    // The fifth and last is the result headline, a figure, so it is matched
+    // by shape rather than copy.
+    expect(headings).toHaveLength(5)
+    expect(headings[4]).toMatch(/^h2 \d+ months? — /)
+  })
+
   test('the headings keep the sizes they had as h1s', async ({ page }) => {
     await goToPlan(page)
 
