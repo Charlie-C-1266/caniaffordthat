@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { InfoHint } from './InfoHint'
 
@@ -8,8 +8,39 @@ const TEXT = 'Whole-pound figures are fine here.'
 const getButton = () => screen.getByRole('button', { name: TEXT })
 const queryTooltip = () => screen.queryByRole('tooltip')
 
+/**
+ * A real mouse click on the button as a browser sends it: the button takes
+ * focus on mousedown (a real `focus()`, so it only fires the focus event the
+ * first time, as a browser does), then the click arrives with `detail: 1`. A
+ * click made from the keyboard has `detail: 0`.
+ */
+function mouseClick(button: HTMLElement) {
+  fireEvent.mouseDown(button)
+  button.focus()
+  fireEvent.mouseUp(button)
+  fireEvent.click(button, { detail: 1 })
+}
+
+/** The tooltip's sideways shift as InfoHint last set it, e.g. "47px". */
+const shiftOf = (tooltip: HTMLElement) => tooltip.style.getPropertyValue('--info-hint-shift')
+
+/**
+ * Lays the page out as a phone would for the positioning tests: jsdom has no
+ * layout, so the viewport's width and the centred tooltip's rectangle are
+ * stubbed. The tooltip is 260px wide and centred on `anchorCentre`.
+ */
+function stubLayout(viewportWidth: number, anchorCentre: number) {
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(viewportWidth)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: anchorCentre - 130, y: 0, width: 260, height: 60 }),
+  )
+}
+
 describe('InfoHint', () => {
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
 
   it('opens on hover and closes when the pointer leaves (desktop regression check)', () => {
     render(<InfoHint text={TEXT} />)
@@ -289,6 +320,158 @@ describe('InfoHint', () => {
         document.removeEventListener = realRemove
         unmount()
       }
+    })
+  })
+  // #330: a real mouse click always comes after the pointer has moved onto the
+  // button, and that hover has already opened the tooltip. A plain toggle shut
+  // it again on the very click meant to read it.
+  describe('mouse clicks (#330)', () => {
+    it('keeps a hover-opened tooltip open when the mouse clicks it', () => {
+      render(<InfoHint text={TEXT} />)
+      const button = getButton()
+      fireEvent.mouseOver(button)
+      expect(queryTooltip()).not.toBeNull()
+
+      mouseClick(button)
+      expect(queryTooltip()).not.toBeNull()
+      expect(button.getAttribute('aria-expanded')).toBe('true')
+    })
+
+    it('closes on a second click in the same visit, and reopens on a third', () => {
+      render(<InfoHint text={TEXT} />)
+      const button = getButton()
+      fireEvent.mouseOver(button)
+      mouseClick(button)
+      expect(queryTooltip()).not.toBeNull()
+
+      mouseClick(button)
+      expect(queryTooltip()).toBeNull()
+      expect(button.getAttribute('aria-expanded')).toBe('false')
+
+      mouseClick(button)
+      expect(queryTooltip()).not.toBeNull()
+    })
+
+    it('still closes when the pointer moves away after a click, and keeps the next visit’s click too', () => {
+      render(<InfoHint text={TEXT} />)
+      const button = getButton()
+      fireEvent.mouseOver(button)
+      mouseClick(button)
+      fireEvent.mouseOut(button)
+      expect(queryTooltip()).toBeNull()
+
+      // A fresh visit behaves like the first one: hover opens, click keeps it.
+      fireEvent.mouseOver(button)
+      mouseClick(button)
+      expect(queryTooltip()).not.toBeNull()
+    })
+
+    it('leaves a keyboard click (detail 0) on a hovered button toggling as before', () => {
+      render(<InfoHint text={TEXT} />)
+      const button = getButton()
+      fireEvent.mouseOver(button)
+      fireEvent.focus(button)
+      fireEvent.click(button, { detail: 0 })
+      expect(queryTooltip()).toBeNull()
+    })
+
+    it('leaves a tap on a button the mouse is still resting on toggling as before', () => {
+      // A laptop with a touchscreen: the mouse hovered the "?" and opened it,
+      // then the user taps it. The tap is a toggle, so it closes.
+      render(<InfoHint text={TEXT} />)
+      const button = getButton()
+      fireEvent.mouseOver(button)
+      fireEvent.touchStart(button)
+      fireEvent.click(button, { detail: 1 })
+      expect(queryTooltip()).toBeNull()
+    })
+  })
+
+  // Chromium follows a tap's click with a synthetic mouseout. Without a guard
+  // that outlives the click, it closed the tooltip the tap had just opened.
+  describe('the mouseout that trails a tap', () => {
+    it('leaves a tapped-open tooltip open', () => {
+      render(<InfoHint text={TEXT} />)
+      const button = getButton()
+      fireEvent.touchStart(button)
+      fireEvent.mouseOver(button)
+      fireEvent.focus(button)
+      fireEvent.click(button, { detail: 1 })
+      fireEvent.mouseOut(button)
+      expect(queryTooltip()).not.toBeNull()
+    })
+
+    it('hands back to hover once a real mouse moves onto the button', () => {
+      render(<InfoHint text={TEXT} />)
+      const button = getButton()
+      fireEvent.touchStart(button)
+      fireEvent.click(button, { detail: 1 })
+      fireEvent.mouseOut(button)
+      expect(queryTooltip()).not.toBeNull()
+
+      // No touchstart first, so this is a mouse: leaving closes it as usual.
+      fireEvent.mouseOver(button)
+      fireEvent.mouseOut(button)
+      expect(queryTooltip()).toBeNull()
+    })
+  })
+
+  // #345: the tooltip is centred on its button but must not run past either
+  // edge of the viewport. The arithmetic is tooltipShift's (unit tested in
+  // lib/tooltipShift.test.ts); these check InfoHint measures and applies it.
+  describe('keeping the tooltip on screen (#345)', () => {
+    it('shifts the tooltip right when its button is near the left edge', () => {
+      stubLayout(320, 99)
+      render(<InfoHint text={TEXT} />)
+      fireEvent.focus(getButton())
+      expect(shiftOf(screen.getByRole('tooltip'))).toBe('47px')
+    })
+
+    it('shifts the tooltip left when its button is near the right edge', () => {
+      stubLayout(360, 268)
+      render(<InfoHint text={TEXT} />)
+      fireEvent.focus(getButton())
+      expect(shiftOf(screen.getByRole('tooltip'))).toBe('-54px')
+    })
+
+    it('leaves the tooltip centred when it fits', () => {
+      stubLayout(1280, 640)
+      render(<InfoHint text={TEXT} />)
+      fireEvent.focus(getButton())
+      const tooltip = screen.getByRole('tooltip')
+      expect(shiftOf(tooltip)).toBe('0px')
+      // Centred by the transform, with the shift added on top.
+      expect(tooltip.style.transform).toBe('translateX(calc(-50% + var(--info-hint-shift, 0px)))')
+    })
+
+    it('caps the tooltip’s width so it fits inside the gutters on the narrowest phones', () => {
+      render(<InfoHint text={TEXT} />)
+      fireEvent.focus(getButton())
+      // jsdom normalises calc(100vw - 32px) to "-32px + 100vw".
+      expect(screen.getByRole('tooltip').style.maxWidth).toBe('min(260px, -32px + 100vw)')
+    })
+
+    it('measures again when the viewport is resized while the tooltip is open', () => {
+      stubLayout(1280, 640)
+      render(<InfoHint text={TEXT} />)
+      fireEvent.focus(getButton())
+      const tooltip = screen.getByRole('tooltip')
+      expect(shiftOf(tooltip)).toBe('0px')
+
+      // Rotated or resized: the same button is now near the right edge.
+      stubLayout(360, 268)
+      fireEvent(window, new Event('resize'))
+      expect(shiftOf(tooltip)).toBe('-54px')
+    })
+
+    it('stops listening for resizes once the tooltip closes', () => {
+      render(<InfoHint text={TEXT} />)
+      fireEvent.focus(getButton())
+      const remove = vi.spyOn(window, 'removeEventListener')
+
+      fireEvent.blur(getButton())
+      expect(queryTooltip()).toBeNull()
+      expect(remove).toHaveBeenCalledWith('resize', expect.any(Function))
     })
   })
 })

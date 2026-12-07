@@ -49,3 +49,27 @@ export async function goToResult(page: Page) {
   await page.getByRole('button', { name: 'Result', exact: true }).click()
   await page.getByText('Copy result link').waitFor()
 }
+
+/**
+ * Waits until the page has stopped scrolling. Landing on a step (from a share
+ * link or "Get started") scrolls it into place, and a pointer test that starts
+ * mid-scroll has the element slide out from under the mouse, which the page
+ * sees as the pointer leaving. Resolves once `scrollY` has held still for ten
+ * animation frames in a row.
+ */
+export async function waitForScrollToSettle(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let last = window.scrollY
+        let still = 0
+        const tick = () => {
+          still = window.scrollY === last ? still + 1 : 0
+          last = window.scrollY
+          if (still >= 10) resolve()
+          else requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }),
+  )
+}
