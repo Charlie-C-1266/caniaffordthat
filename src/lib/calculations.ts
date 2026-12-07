@@ -135,15 +135,33 @@ export function monthYearFromMonths(n: number): string {
 }
 
 /**
+ * A month written as one digit and then closed off with a separator — `1/`,
+ * `1-`, `1.` or `1 `, the natural way to write January. The separator is what
+ * makes it unambiguous: it says the month is finished, so the digit is a whole
+ * month and not the first half of one (`12`). A letter doesn't say that, which
+ * is why noise like `1a2/2027` is still read as `12-2027` (#419).
+ */
+const SINGLE_DIGIT_MONTH = /^\s*\d[-.\s/]/
+
+/**
  * Masks free text to the "MM-YYYY" shape as it's typed: keeps only digits (at
  * most MMYYYY), and inserts the hyphen as soon as the two-digit month is
  * complete. Drops letters, stray separators, and overflow digits, so the
  * goal-date field can only ever hold MM-YYYY-shaped input — range validity is
  * a separate concern (see `monthsFromMonthYear`). Callers should suppress the
  * trailing hyphen while the user is deleting so it isn't sticky to backspace.
+ *
+ * A single-digit month closed off with a separator is zero-padded first
+ * (#419). Without that, stripping the separators ran the year's first digit
+ * into the month: `1/2027` masked to `12-027`, an incomplete draft that
+ * `monthYearError` says nothing about and `MonthYearInput` silently reverts on
+ * blur, so the date the user typed was lost without a word.
  */
 export function formatMonthYearDraft(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 6)
+  // Prepending the zero to the whole match is enough: the separator (and any
+  // leading whitespace) is stripped on the next line, leaving "01" in front.
+  const padded = raw.replace(SINGLE_DIGIT_MONTH, (match) => `0${match}`)
+  const digits = padded.replace(/\D/g, '').slice(0, 6)
   if (digits.length < 2) return digits
   return `${digits.slice(0, 2)}-${digits.slice(2)}`
 }

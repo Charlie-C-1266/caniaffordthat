@@ -299,6 +299,16 @@ describe('DetailsStep standard-goal path', () => {
     })
   })
 
+  // #396: every step's question is an h2 (#168). A priced goal's is its
+  // price headline, so the title beside the icon must not be a second one.
+  describe('the step title beside the icon', () => {
+    it.each(['car', 'holiday', 'luxury', 'big'] as const)('is not a heading for %s, whose price headline is the one h2', (goalId) => {
+      renderStandardDetails(goalId)
+      expect(screen.getAllByRole('heading')).toHaveLength(1)
+      expect(screen.getByRole('heading', { level: 2 }).id).not.toBe('')
+    })
+  })
+
   describe('the deposit field', () => {
     it('is shown for the Vehicle goal only', () => {
       renderStandardDetails('car')
@@ -410,6 +420,16 @@ describe('DetailsStep standard-goal path', () => {
 describe('DetailsStep emergency-fund essentials grid', () => {
   afterEach(() => {
     cleanup()
+  })
+
+  it('makes "How big a cushion?" the step\'s one heading, an h2, since the fund has no price headline (#396)', () => {
+    renderEmergencyDetails()
+    const headings = screen.getAllByRole('heading')
+    expect(headings).toHaveLength(1)
+    expect(headings[0].tagName).toBe('H2')
+    expect(headings[0].textContent).toBe('How big a cushion?')
+    // Its info hint stays inline beside it, outside the heading's name.
+    expect(headings[0].parentElement?.querySelector('button')).not.toBeNull()
   })
 
   it('writes each essentials field to its own state key and re-totals the target', () => {

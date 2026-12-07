@@ -80,6 +80,32 @@ test.describe('calculator heading structure', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'What will it cost to keep on the road?' })).toBeVisible()
   })
 
+  test("the emergency fund's first step is in the outline too (#396)", async ({ page }) => {
+    // The fund has no price headline, which is what gives the priced goals
+    // their step-1 h2, so its "How big a cushion?" title is the heading
+    // instead. Before, the outline went straight from the h1 to step 2.
+    await page.goto('/?goalId=emergency&takeHome=2200')
+    const expected = [
+      ['H1', LANDING_QUESTION],
+      ['H2', 'How big a cushion?'],
+      ['H2', "What's coming in?"],
+      ['H2', 'How do you want to plan it?'],
+    ] as const
+    const headings = page.locator('h1, h2, h3, h4, h5, h6')
+    await expect(headings).toHaveCount(expected.length)
+    expect(await headings.evaluateAll((els) => els.map((el) => el.tagName))).toEqual(expected.map(([tag]) => tag))
+    // Accessible names, so the info hint beside the title can't leak into one.
+    await Promise.all(expected.map(([, name], i) => expect(headings.nth(i)).toHaveAccessibleName(name)))
+
+    // Same look as the plain title it replaced: no browser margin, and the
+    // size and weight of the row it sits in.
+    const cushion = await headings.nth(1).evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { margin: style.margin, fontSize: style.fontSize, fontWeight: style.fontWeight }
+    })
+    expect(cushion).toEqual({ margin: '0px', fontSize: '18px', fontWeight: '800' })
+  })
+
   test('the headings keep the sizes they had as h1s', async ({ page }) => {
     await goToPlan(page)
 
