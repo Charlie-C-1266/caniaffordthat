@@ -514,3 +514,30 @@ it('takes its tile padding from the properties that tighten on a phone (#316)', 
   renderStandardDetails('big')
   expect(tilePadding()).toBe('var(--tile-padding-y, 46px) var(--tile-padding-x, 44px)')
 })
+
+/*
+ * #398. The essentials grid is the third of the three two-column money-field
+ * grids, and it had the same missing alignment: on a phone a pair of inputs
+ * could sit about 17px out of line whenever one label wrapped and the other
+ * didn't.
+ */
+describe('the essentials grid lines its inputs up (#398)', () => {
+  beforeEach(cleanup)
+  afterEach(cleanup)
+
+  it('uses the shared field grid, with its own row gap kept', () => {
+    renderEmergencyDetails()
+    const input = screen.getByRole('spinbutton', { name: OUTGOING_FIELD_LABELS.housing })
+    const grid = input.closest<HTMLElement>('div[style*="grid"]')
+
+    expect(grid?.style.display).toBe('grid')
+    expect(grid?.style.alignItems).toBe('end')
+    expect(grid?.style.gridTemplateColumns).toBe('1fr 1fr')
+    // 14px, as it was — levelling it with the Budget grids' 16px would move
+    // the desktop layout.
+    expect(grid?.style.rowGap).toBe('14px')
+    expect(grid?.style.columnGap).toBe('18px')
+    // All five essentials are in it, so the last row holds a single field.
+    expect(grid?.querySelectorAll('input[type="number"]')).toHaveLength(OUTGOING_FIELD_KEYS.length)
+  })
+})

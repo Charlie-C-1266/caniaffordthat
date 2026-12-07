@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import { screen, cleanup, fireEvent } from '@testing-library/react'
 import { renderWithCalculator, calculator } from '../../test/renderWithCalculator'
 import { BudgetStep, DEDUCTIONS_TAKE_ALL_PAY_NOTE } from './BudgetStep'
@@ -723,4 +723,65 @@ describe('when the deductions take all of the pay (#317)', () => {
 it('takes its tile padding from the properties that tighten on a phone (#316)', () => {
   renderBudgetStep({ goalId: 'holiday' })
   expect(tilePadding()).toBe('var(--tile-padding-y, 48px) var(--tile-padding-x, 48px)')
+})
+
+/*
+ * #398. The money-field grids set no alignment, so each input sat straight
+ * under however tall its own label was and a wrapped label on a phone left a
+ * pair of inputs about 17px out of line. The geometry is measured in
+ * e2e/money-field-alignment-narrow-viewport.spec.ts; these pin that both
+ * groups really use the shared rule, and that the savings-rate caption no
+ * longer sits inside the aligned row.
+ */
+/** The grid wrapping a money field, found from the field itself rather than by markup shape (#398). */
+const gridAround = (fieldName: string | RegExp) => {
+  const input = screen.getByRole('spinbutton', { name: fieldName })
+  return input.closest<HTMLElement>('div[style*="grid"]')
+}
+
+describe('the money-field grids line their inputs up (#398)', () => {
+  // Both ends: `screen` queries the whole document, so a render left mounted
+  // by an earlier block would make these label queries ambiguous.
+  beforeEach(cleanup)
+  afterEach(cleanup)
+
+  it('uses the shared grid for the outgoings group', () => {
+    renderBudgetStep({ goalId: 'holiday', itemPrice: '4000', takeHome: '2000' })
+    const grid = gridAround(OUTGOING_FIELD_LABELS.housing)
+
+    expect(grid?.style.display).toBe('grid')
+    expect(grid?.style.alignItems).toBe('end')
+    // Unchanged from before, so desktop does not move.
+    expect(grid?.style.rowGap).toBe('16px')
+    expect(grid?.style.columnGap).toBe('18px')
+  })
+
+  it('uses the shared grid for the "already putting away" group', () => {
+    renderBudgetStep({ goalId: 'holiday', itemPrice: '4000', takeHome: '2000' })
+    const grid = gridAround(REGULAR_SAVING_LABEL)
+
+    expect(grid?.style.alignItems).toBe('end')
+    expect(grid?.style.rowGap).toBe('16px')
+  })
+
+  it('keeps the savings-rate caption out of the row the inputs are aligned in', () => {
+    renderBudgetStep({ goalId: 'holiday', itemPrice: '4000', takeHome: '2000', savingsMonthly: '300' })
+    const caption = screen.getByText("That's 15% of your take-home pay.")
+    const grid = gridAround(REGULAR_SAVING_LABEL)
+
+    // A grid item of its own, in column 1 of the next row — inside the
+    // field's cell its height would have been what `end` aligned to.
+    expect(caption.parentElement).toBe(grid)
+    expect(caption.style.gridColumn).toBe('1')
+    // The negative margin cancels the 16px row gap, keeping the 8px of space
+    // the caption has always had.
+    expect(caption.style.marginTop).toBe('-8px')
+  })
+
+  it('still puts both fields of the pair in that grid, caption or no caption', () => {
+    renderBudgetStep({ goalId: 'holiday', itemPrice: '4000', takeHome: '2000', savingsMonthly: '300' })
+    const grid = gridAround(REGULAR_SAVING_LABEL)
+
+    expect(grid?.querySelectorAll('input[type="number"]')).toHaveLength(2)
+  })
 })

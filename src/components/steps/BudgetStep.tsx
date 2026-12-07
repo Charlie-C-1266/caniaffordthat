@@ -5,6 +5,7 @@ import { Tile } from '../Tile'
 import { Eyebrow } from '../Eyebrow'
 import { FieldLabel } from '../FieldLabel'
 import { FieldGroupHeading } from '../FieldGroupHeading'
+import { FIELD_GRID_STYLE } from '../fieldGrid'
 import { LabeledMoneyField } from '../LabeledMoneyField'
 import { MoneyInput } from '../MoneyInput'
 import { SegmentedControl, type SegmentedOption } from '../SegmentedControl'
@@ -139,22 +140,38 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
   const puttingAwaySection = (
     <div style={{ marginTop: outgoings.length > 0 ? 26 : 0 }}>
       <FieldGroupHeading>Money you&rsquo;re already putting away</FieldGroupHeading>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 18px' }}>
-        <div>
-          <LabeledMoneyField
-            label={REGULAR_SAVING_LABEL}
-            hint={regularSavingHint}
-            value={state.savingsMonthly}
-            onChange={(value) => setField('savingsMonthly', value)}
-            onKeyDown={handleEnterAdvance}
-          />
-          {savingRateCaption && (
-            <div style={{ marginTop: 8, fontSize: 'var(--fs-helper)', color: 'var(--text-tertiary-dim)', fontWeight: 600 }}>
-              {savingRateCaption}
-            </div>
-          )}
-        </div>
+      <div style={{ ...FIELD_GRID_STYLE, rowGap: 16 }}>
+        <LabeledMoneyField
+          label={REGULAR_SAVING_LABEL}
+          hint={regularSavingHint}
+          value={state.savingsMonthly}
+          onChange={(value) => setField('savingsMonthly', value)}
+          onKeyDown={handleEnterAdvance}
+        />
         {savingsField}
+        {/*
+         * The caption is a grid item of its own in the next row rather than a
+         * child of the field above it. Inside that cell it added its height to
+         * the row, and `alignItems: 'end'` would then have aligned the row's
+         * bottom edge — the caption — leaving the two inputs out of line by
+         * the caption's height instead of by the label's (#398). In column 1
+         * it still reads as belonging to the field above it. The negative
+         * margin cancels the grid's own 16px row gap, keeping the 8px of space
+         * the caption has always had.
+         */}
+        {savingRateCaption && (
+          <div
+            style={{
+              gridColumn: 1,
+              marginTop: -8,
+              fontSize: 'var(--fs-helper)',
+              color: 'var(--text-tertiary-dim)',
+              fontWeight: 600,
+            }}
+          >
+            {savingRateCaption}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -257,7 +274,7 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
           {outgoings.length > 0 && (
             <>
               <FieldGroupHeading>Monthly outgoings (defaulted to £0 — adjust what applies to you)</FieldGroupHeading>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 18px' }}>
+              <div style={{ ...FIELD_GRID_STYLE, rowGap: 16 }}>
                 {outgoings.map((key) => (
                   <LabeledMoneyField
                     key={key}

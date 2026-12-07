@@ -7,6 +7,7 @@ import { FieldLabel } from '../FieldLabel'
 import { Icon } from '../Icon'
 import { InfoHint } from '../InfoHint'
 import { LabeledMoneyField } from '../LabeledMoneyField'
+import { FIELD_GRID_STYLE } from '../fieldGrid'
 import { UnderlineInput } from '../UnderlineInput'
 import { MoneyInput } from '../MoneyInput'
 import { SliderField } from '../SliderField'
@@ -143,7 +144,7 @@ export function DetailsStep({ index, panelRef, wrapperRef, scrollToIndex }: Deta
                   >
                     Your monthly essentials (defaulted to £0 — adjust what applies)
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 18px', marginBottom: 20 }}>
+                  <div style={{ ...FIELD_GRID_STYLE, rowGap: 14, marginBottom: 20 }}>
                     {OUTGOING_FIELD_KEYS.map((key) => (
                       <LabeledMoneyField
                         key={key}
