@@ -184,6 +184,34 @@ test.describe('vehicle flow', () => {
     await expect(page.getByRole('heading', { name: '£60/mo' })).toBeVisible()
   })
 
+  /*
+   * #376. The car seeded `growth: 9.9`, which is between the APR slider's
+   * 0.5% steps, so a shared link snapped it to 10 and the monthly payment
+   * moved: £317 became £318 on a £20,000 PCP. Nothing is touched here but
+   * "Copy result link" and a reload, so the link has to reproduce the result
+   * it was copied from exactly.
+   */
+  test('a copied link reproduces the same headline payment on the car defaults (#376)', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await startVehicle(page, { price: '20000', deposit: '2000' })
+    // Straight through on the seeded defaults: PCP, estimated balloon, 48
+    // months, and the seeded APR, none of them touched.
+    await budgetAndResult(page, '2500')
+
+    const headline = await page.getByRole('heading', { level: 2 }).filter({ hasText: '/mo' }).first().innerText()
+    const apr = await page.getByText('APR', { exact: true }).locator('xpath=following-sibling::span').innerText()
+
+    await page.getByRole('button', { name: 'Copy result link' }).click()
+    await expect(page.getByRole('status')).toHaveText('Link copied')
+    const link = await page.evaluate(() => navigator.clipboard.readText())
+
+    await page.goto(link)
+    await page.getByText('Copy result link').waitFor()
+
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: '/mo' }).first()).toHaveText(headline)
+    await expect(page.getByText('APR', { exact: true }).locator('xpath=following-sibling::span')).toHaveText(apr)
+  })
+
   test('Budget relabels Transport for the vehicle goal so it reads as additive, not double-counted', async ({ page }) => {
     await startVehicle(page, { price: '22000', deposit: '2000' })
     await page.getByRole('button', { name: 'Running costs', exact: true }).click()

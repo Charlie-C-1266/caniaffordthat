@@ -6,7 +6,9 @@ import { monthlyTakeHomeFromGross } from './salary'
 import { CURRENT_TAX_YEAR } from './taxYears'
 import { ITEM_NAME_MAX_LENGTH, MONEY_MAX } from './fields'
 import { addMonths, goalMonthsCeiling, monthYearFromMonths } from './calculations'
-import { TERM_RANGES } from './vehicle'
+import { TERM_RANGES, deriveVehicleResult } from './vehicle'
+import { GOALS, seedFromGoal } from './goals'
+import { deriveResult } from './derive'
 import * as sliderRanges from './sliderRanges'
 import {
   APR_RANGE,
@@ -1078,5 +1080,65 @@ describe('startOverUrl', () => {
 
   it('keeps the path of a non-root entry point', () => {
     expect(startOverUrl(new URL('https://example.co.uk/methodology/salary/?x=1#top'))).toBe('https://example.co.uk/methodology/salary/')
+  })
+})
+
+/*
+ * #376. A goal's seeds used to be assumed on-grid, so a shared link could
+ * change the very result it was meant to reproduce: the car seeded
+ * `growth: 9.9`, `buildShareParams` wrote `growth=9.9`, and hydration snapped
+ * it onto the APR slider's 0.5% grid as 10 — a £20,000 PCP went from £317 to
+ * £318 a month. This walks every goal rather than the car alone, so a future
+ * off-grid seed is caught wherever it is added.
+ */
+/** The state the picker leaves behind for a goal, with enough money fields to produce a result (#376). */
+const seededFor = (goal: (typeof GOALS)[number]) => ({
+  ...DEFAULT_STATE,
+  ...seedFromGoal(goal),
+  itemName: 'Example',
+  itemPrice: '20000',
+  deposit: '2000',
+  takeHome: '2500',
+  housing: '400',
+})
+
+describe("a shared link reproduces the goal's own seeded plan (#376)", () => {
+  it.each(GOALS.map((goal) => [goal.id, goal] as const))('keeps %s on the same growth and term', (_id, goal) => {
+    const before = seededFor(goal)
+    const after = hydrateStateFromUrl(`?${buildShareParams(before).toString()}`)
+
+    expect(after.growth).toBe(before.growth)
+    expect(after.term).toBe(before.term)
+    expect(after.goalMonths).toBe(before.goalMonths)
+    expect(after.coverMonths).toBe(before.coverMonths)
+  })
+
+  const vehicleGoals = GOALS.filter((goal) => goal.kind === 'vehicle')
+  const savingGoals = GOALS.filter((goal) => goal.kind !== 'vehicle')
+
+  it('splits the goals into the two result engines, with neither list empty', () => {
+    expect(vehicleGoals.length).toBeGreaterThan(0)
+    expect(savingGoals.length).toBeGreaterThan(0)
+    expect(vehicleGoals.length + savingGoals.length).toBe(GOALS.length)
+  })
+
+  it.each(vehicleGoals.map((goal) => [goal.id, goal] as const))('gives %s an identical vehicle result', (_id, goal) => {
+    const before = seededFor(goal)
+    const after = hydrateStateFromUrl(`?${buildShareParams(before).toString()}`)
+    const was = deriveVehicleResult(before)
+    const now = deriveVehicleResult(after)
+
+    expect(now?.financeMonthly).toBe(was?.financeMonthly)
+    expect(now?.interestPaid).toBe(was?.interestPaid)
+    expect(now?.headline).toBe(was?.headline)
+    expect(now?.subheadline).toBe(was?.subheadline)
+  })
+
+  it.each(savingGoals.map((goal) => [goal.id, goal] as const))('gives %s an identical result', (_id, goal) => {
+    const before = seededFor(goal)
+    const after = hydrateStateFromUrl(`?${buildShareParams(before).toString()}`)
+
+    expect(deriveResult(after)?.headline).toBe(deriveResult(before)?.headline)
+    expect(deriveResult(after)?.contribution).toBe(deriveResult(before)?.contribution)
   })
 })

@@ -66,6 +66,22 @@ export interface VehicleGoal extends GoalBase {
   depositLabel: string
 }
 
+/**
+ * The car goal's seeded interest rate: a representative dealer-finance APR.
+ *
+ * It has to sit on `APR_RANGE`'s 0.5% grid, which is what the APR slider
+ * steps in and what a shared link is snapped to. It used to be 9.9%, a rate
+ * the controls themselves could never produce (#376): the slider's thumb sat
+ * at 10% while its label read "9.9%", and "Copy result link" then changed the
+ * result — `growth=9.9` hydrated to 10 and a £20,000 PCP went from £317 to
+ * £318 a month. 10% is the nearest value on the grid.
+ *
+ * The vehicle methodology page's worked example reads this too, so the
+ * published example and the calculator's default can't drift apart.
+ * `sliderRanges.test.ts` fails if any goal seed falls off its grid again.
+ */
+export const CAR_REPRESENTATIVE_APR = 10
+
 /** One goal in the picker carousel and the tailored copy/behaviour it drives. */
 export type Goal = StandardGoal | EmergencyGoal | VehicleGoal
 
@@ -91,9 +107,9 @@ export const GOALS: readonly Goal[] = [
     namePlaceholder: 'e.g. Volkswagen Golf',
     priceHeadline: 'How much is the car?',
     depositLabel: 'Deposit / part-exchange',
-    // 48 months is the typical PCP/HP term; 9.9% APR is a representative
+    // 48 months is the typical PCP/HP term; the APR is a representative
     // dealer-finance rate (both fully adjustable in the purchase step).
-    seeds: { mode: 'monthly', saveFlavor: 'duration', term: 48, growth: 9.9 },
+    seeds: { mode: 'monthly', saveFlavor: 'duration', term: 48, growth: CAR_REPRESENTATIVE_APR },
   },
   {
     id: 'holiday',
