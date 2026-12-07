@@ -229,6 +229,21 @@ describe('PageHeader', () => {
     expect(finance.container.querySelector('header span')?.getAttribute('style')).toContain('var(--accent-finance)')
   })
 
+  // #411: the mark is a flex item beside a wordmark that does not wrap, so the
+  // default `flex-shrink: 1` squashed it into a 14x20px bar at 320px. The
+  // calculator's own BrandMark has always set flexShrink: 0; this header had
+  // drifted from it.
+  it('keeps the brand mark square on a phone, with the accent it was given', () => {
+    const { container } = render(<PageHeader accentColor="var(--accent-finance)" />)
+    const mark = container.querySelector<HTMLElement>('header span')
+
+    expect(mark?.style.flexShrink).toBe('0')
+    // The size it refuses to shrink below.
+    expect(mark?.style.width).toBe('20px')
+    expect(mark?.style.height).toBe('20px')
+    expect(mark?.style.background).toBe('var(--accent-finance)')
+  })
+
   it('keeps the header links internal — nothing here opens a new tab', () => {
     render(<PageHeader />)
     for (const link of screen.getAllByRole('link')) {
