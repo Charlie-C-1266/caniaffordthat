@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { MoneyInput } from './MoneyInput'
+import { MONEY_MAX } from '../lib/fields'
 
 // Sizing props are irrelevant to the behaviour under test — one shared set.
 const SIZING = {
@@ -66,6 +67,36 @@ describe('MoneyInput', () => {
     expect(['', '0']).toContain(getInput().value)
   })
 
+  it.each([
+    ['a value one above the cap', String(MONEY_MAX + 1)],
+    ['exponent notation', '1e308'],
+    ['a long digit string', '9'.repeat(40)],
+    ['a figure well above it', '5000000000'],
+  ])('clamps %s down to the cap, so the display and calculations agree (#354)', (_label, typed) => {
+    // 1e308 printed a 300-digit figure that ran ~2,800px off the result card.
+    // Clamped rather than blanked: a very large paste is someone reaching for
+    // the biggest number there is, and losing what they typed would be worse.
+    render(<Harness initial="500" />)
+    fireEvent.change(getInput(), { target: { value: typed } })
+    expect(getInput().value).toBe(String(MONEY_MAX))
+  })
+
+  it('leaves a value at the cap, and ordinary figures, exactly as typed', () => {
+    // The bound is inclusive, and nothing below it is touched.
+    for (const typed of [String(MONEY_MAX), '999999999', '1200', '1200.50', '0']) {
+      cleanup()
+      render(<Harness initial="500" />)
+      fireEvent.change(getInput(), { target: { value: typed } })
+      expect(getInput().value).toBe(typed)
+    }
+  })
+
+  it('advertises both bounds to the browser', () => {
+    render(<Harness />)
+    expect(getInput().getAttribute('min')).toBe('0')
+    expect(getInput().getAttribute('max')).toBe(String(MONEY_MAX))
+  })
+
   it('blocks the minus key at the keystroke', () => {
     render(<Harness />)
     // fireEvent returns false when a handler called preventDefault.
@@ -111,8 +142,8 @@ describe('MoneyInput', () => {
     })
 
     it('keeps the accent underline across focus and blur when idleColor is omitted', () => {
-      // `idleColor` defaults to `accentColor` for the hero fields, which should
-      // show the accent throughout. Asserted separately so that default can't
+      // `idleColor` defaults to `accentColor` for the hero fields, which
+      // show the accent throughout (and so need the focus ring, #387). Asserted separately so that default can't
       // be the only thing the two cases above are really exercising.
       render(<MoneyInput value="" onChange={() => {}} {...SIZING} accentColor={ACCENT} borderWidth="2px" />)
       expect(getInput().style.borderBottomColor).toBe(ACCENT_RGB)
@@ -132,6 +163,61 @@ describe('MoneyInput', () => {
       expect(getInput().style.borderBottom).toContain(ACCENT)
       fireEvent.blur(getInput())
       expect(getInput().style.borderBottom).toContain(IDLE)
+    })
+  })
+  // #387: the headline fields keep the accent underline whether focused or
+  // not, so they take the global :focus-visible ring instead. jsdom can't
+  // match :focus-visible, so these pin the inline outline that decides whether
+  // that rule gets through: an inline `none` beats it. The e2e spec
+  // focus-ring-contrast.spec.ts checks the ring itself in a real browser.
+  describe('focus ring', () => {
+    it('suppresses the ring by default, leaving the underline as the cue', () => {
+      render(<MoneyInput value="" onChange={() => {}} {...UNDERLINE} />)
+      fireEvent.focus(getInput())
+      expect(getInput().style.outlineStyle).toBe('none')
+    })
+
+    it('leaves the outline to the stylesheet with focusRing, focused or not', () => {
+      render(<MoneyInput value="" onChange={() => {}} {...SIZING} focusRing />)
+      expect(getInput().style.outlineStyle).toBe('')
+      fireEvent.focus(getInput())
+      expect(getInput().style.outlineStyle).toBe('')
+    })
+
+    it('keeps the underline behaviour alongside the ring', () => {
+      render(<MoneyInput value="" onChange={() => {}} {...UNDERLINE} focusRing />)
+      expect(getInput().style.borderBottomColor).toBe(IDLE_RGB)
+      fireEvent.focus(getInput())
+      expect(getInput().style.borderBottomColor).toBe(ACCENT_RGB)
+    })
+  })
+
+  // #298: the headline price and salary fields pass a token that scales with
+  // their font size, so the room kept for the "£" can't fall out of step with
+  // the digits beside it. The six smaller budget fields still pass pixels.
+  describe('paddingLeft', () => {
+    it('treats a number as pixels', () => {
+      render(<MoneyInput value="" onChange={() => {}} {...SIZING} paddingLeft={18} accentColor={ACCENT} />)
+      expect(getInput().style.paddingLeft).toBe('18px')
+    })
+
+    it('passes a CSS length string through untouched, with no "px" appended', () => {
+      render(<MoneyInput value="" onChange={() => {}} {...SIZING} paddingLeft="var(--pad-price-left)" accentColor={ACCENT} />)
+      expect(getInput().style.paddingLeft).toBe('var(--pad-price-left)')
+    })
+
+    it('leaves the other padding alone either way', () => {
+      // paddingBottom is still a plain number: only the left side needed to
+      // become a length, and the shorthand must not mangle the rest.
+      render(<MoneyInput value="" onChange={() => {}} {...SIZING} paddingLeft="var(--pad-price-left)" accentColor={ACCENT} />)
+      expect(getInput().style.paddingBottom).toBe(`${SIZING.paddingBottom}px`)
+      expect(getInput().style.paddingTop).toBe('0px')
+      expect(getInput().style.paddingRight).toBe('0px')
+    })
+
+    it('handles a zero padding rather than dropping it', () => {
+      render(<MoneyInput value="" onChange={() => {}} {...SIZING} paddingLeft={0} accentColor={ACCENT} />)
+      expect(getInput().style.paddingLeft).toBe('0px')
     })
   })
 })

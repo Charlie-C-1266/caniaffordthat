@@ -55,6 +55,15 @@ const slider = (name: string) => screen.getByRole<HTMLInputElement>('slider', { 
 const numberInput = () => screen.getByRole<HTMLInputElement>('spinbutton')
 const balloonModeButton = (label: string) => screen.getByRole('button', { name: label })
 
+/**
+ * The step tile's padding, as it reaches the DOM. Since #316 each step passes
+ * `var(--tile-padding-*, <today's desktop value>)`: the property is defined
+ * only under the phone media query, so the fallback is what keeps desktop
+ * exactly as it was, and a pixel-only string here would mean a step had been
+ * left behind.
+ */
+const tilePadding = () => document.querySelector<HTMLElement>('[style*="--tile-padding-x"]')?.style.padding ?? ''
+
 describe('VehiclePurchaseStep term clamping', () => {
   afterEach(() => {
     cleanup()
@@ -176,12 +185,63 @@ describe('VehiclePurchaseStep cash summary', () => {
     expect(screen.queryByText(/deposit \/ part-exchange/)).toBeNull()
   })
 
-  it('caps a deposit larger than the price, rather than showing a negative figure', () => {
-    // Someone part-exchanging a car worth more than the one they're buying.
-    renderStep({ vehicleMethod: 'cash', savings: '25000' })
+  it.each([
+    ['exactly covering the price', PRICE],
+    ['larger than the price', '25000'],
+  ])('says a deposit %s covers it outright, rather than naming a £0 payment', (_label, savings) => {
+    // Someone part-exchanging a car worth as much as, or more than, the one
+    // they're buying. The deposit is still capped at the price — no negative
+    // figure — but "That's £0 on the day" named a payment that isn't being
+    // made (#353).
+    renderStep({ vehicleMethod: 'cash', savings })
 
-    expect(screen.getByText(fmt(0))).toBeTruthy()
-    expect(screen.getByText(/after your £18,000 deposit \/ part-exchange/)).toBeTruthy()
+    expect(screen.getByText(/deposit \/ part-exchange covers the whole price/)).toBeTruthy()
+    expect(screen.getByText(fmt(18000))).toBeTruthy() // the capped deposit, not the price - deposit of £0
+    expect(screen.queryByText(fmt(0))).toBeNull()
+    expect(screen.queryByText(/That's .* on the day/)).toBeNull()
+    expect(document.body.textContent).not.toContain('-£')
+  })
+
+  it('keeps the "on the day" wording when the deposit is £1 short of the price', () => {
+    // The boundary just below: there is still a pound to hand over, so
+    // today's copy is exactly what it should say.
+    renderStep({ vehicleMethod: 'cash', savings: '17999' })
+
+    expect(screen.getByText(fmt(1))).toBeTruthy()
+    expect(screen.getByText(/after your £17,999 deposit \/ part-exchange/)).toBeTruthy()
+    expect(screen.queryByText(/covers the whole price/)).toBeNull()
+  })
+
+  it.each([
+    ['1p', '17999.99', '£0.01', '£17,999.99'],
+    ['40p', '17999.60', '£0.40', '£17,999.60'],
+    ['49p', '17999.51', '£0.49', '£17,999.51'],
+    ['50p', '17999.50', '£0.50', '£17,999.50'],
+    ['99p', '17999.01', '£0.99', '£17,999.01'],
+    ['£1.50', '17998.50', '£1.50', '£17,998.50'],
+  ])('shows %s left on the day exactly, after the exact deposit (#373)', (_label, savings, left, deposit) => {
+    // `fmt` rounded under 50p to "That's £0 on the day", and 50p to £1 beside
+    // a deposit rounded up to the full price.
+    renderStep({ vehicleMethod: 'cash', savings })
+
+    expect(screen.getByText(left)).toBeTruthy()
+    expect(screen.getByText(new RegExp(`after your ${deposit.replace('.', '\\.')} deposit / part-exchange`))).toBeTruthy()
+    expect(screen.queryByText(fmt(0))).toBeNull()
+    expect(screen.queryByText(/covers the whole price/)).toBeNull()
+  })
+
+  it('shows the pence on a car priced under 50p with no deposit (#373)', () => {
+    renderStep({ vehicleMethod: 'cash', itemPrice: '0.40', savings: '0' })
+
+    expect(screen.getByText('£0.40')).toBeTruthy()
+    expect(screen.queryByText(/deposit \/ part-exchange/)).toBeNull()
+  })
+
+  it('quotes a deposit in pence to the penny when it covers a price in pence (#373)', () => {
+    renderStep({ vehicleMethod: 'cash', itemPrice: '18000.40', savings: '18000.40' })
+
+    expect(screen.getByText(/deposit \/ part-exchange covers the whole price/)).toBeTruthy()
+    expect(screen.getByText('£18,000.40')).toBeTruthy()
   })
 
   it('asks for the price instead of computing against nothing', () => {
@@ -397,4 +457,84 @@ describe('VehiclePurchaseStep Enter to advance', () => {
 
     expect(advanced).toEqual([])
   })
+  // #282: the "The final payment (balloon / GMFV)" heading was a sibling <div>
+  // with nothing tying it to the two buttons below it. Naming it from that
+  // heading has to leave the InfoHint's "?" out — its aria-label is the whole
+  // hint, which #201 hit for the VED and transport fields.
+  describe('the balloon-mode group (#282)', () => {
+    const GROUP_NAME = 'The final payment (balloon / GMFV)'
+
+    it('names the group from its visible heading, without the hint text', () => {
+      renderStep({ vehicleMethod: 'pcp', term: TERM_RANGES.pcp.min })
+
+      const group = screen.getByRole('group', { name: GROUP_NAME })
+      // Named by reference to the heading, not a duplicated string.
+      expect(group.getAttribute('aria-labelledby')).not.toBeNull()
+      expect(group.hasAttribute('aria-label')).toBe(false)
+      // The exact-name query above already proves the hint isn't in the name;
+      // this pins that the hint is still on the page to have been excluded.
+      expect(screen.getByRole('button', { name: /the lender guarantees the car/ })).toBeTruthy()
+    })
+
+    it.each([
+      ['the estimate', 'estimate'],
+      ['a quote', 'known'],
+    ] as const)('keeps the group name with %s selected', (_case, balloonMode) => {
+      renderStep({ vehicleMethod: 'pcp', term: TERM_RANGES.pcp.min, balloonMode })
+
+      expect(screen.getByRole('group', { name: GROUP_NAME })).toBeTruthy()
+    })
+
+    it('shows the group for PCP only, and names it again after switching away and back', () => {
+      renderStep({ vehicleMethod: 'pcp', term: TERM_RANGES.pcp.min })
+      expect(screen.getByRole('group', { name: GROUP_NAME })).toBeTruthy()
+
+      fireEvent.click(methodChip('Hire purchase'))
+      expect(screen.queryByRole('group', { name: GROUP_NAME })).toBeNull()
+
+      fireEvent.click(methodChip('PCP'))
+      expect(screen.getByRole('group', { name: GROUP_NAME })).toBeTruthy()
+    })
+
+    it('leaves no group on the step unnamed', () => {
+      renderStep({ vehicleMethod: 'pcp', term: TERM_RANGES.pcp.min })
+
+      const groups = screen.getAllByRole('group')
+      expect(groups.length).toBeGreaterThan(0)
+      for (const group of groups) {
+        expect(group.hasAttribute('aria-label') || group.hasAttribute('aria-labelledby')).toBe(true)
+      }
+    })
+  })
+})
+
+// #339: the four chips used to sit in a row that couldn't wrap, which ran past
+// the card at 320px. They now wrap a pair at a time. The layout itself is
+// measured in e2e/vehicle-method-chips-narrow-viewport.spec.ts; this pins the
+// styles that make it, so a refactor can't silently drop them.
+describe('VehiclePurchaseStep method chips', () => {
+  afterEach(cleanup)
+
+  it('wraps the row, a pair of chips at a time, in the same order as before', () => {
+    renderStep()
+    const pairs = ['PCP', 'Bank loan'].map((label) => methodChip(label).parentElement as HTMLElement)
+    const row = pairs[0].parentElement as HTMLElement
+
+    expect(row.style.display).toBe('flex')
+    expect(row.style.flexWrap).toBe('wrap')
+    expect(row.style.gap).toBe('8px')
+    expect(pairs[1].parentElement).toBe(row)
+    for (const pair of pairs) {
+      expect(pair.style.display).toBe('flex')
+      expect(pair.style.gap).toBe('8px')
+      expect(pair.style.flex).toBe('1 1 120px')
+    }
+    expect([...pairs[0].children].map((chip) => chip.textContent)).toEqual(['Cash', 'PCP'])
+    expect([...pairs[1].children].map((chip) => chip.textContent)).toEqual(['Hire purchase', 'Bank loan'])
+  })
+})
+
+it('takes its tile padding from the properties that tighten on a phone (#316)', () => {
+  renderStep()
+  expect(tilePadding()).toBe('var(--tile-padding-y, 40px) var(--tile-padding-x, 44px)')
 })

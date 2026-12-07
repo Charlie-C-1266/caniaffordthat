@@ -26,7 +26,7 @@ const METHODOLOGY_PAGES = [
     label: 'How the required-salary calculator works',
     href: '/methodology/salary/',
     blurb:
-      'The gross↔take-home engine behind "what salary would I need?": income-tax and National Insurance bands, the £100k allowance taper, and the UK median comparison.',
+      'The gross↔take-home engine behind "what salary would I need?" and salary mode: income-tax and National Insurance bands, student loan and pension deductions, the £100k allowance taper, and the UK median comparison.',
   },
 ]
 
@@ -55,6 +55,7 @@ export function SourcesPage() {
 
       <Section title="How we work">
         <DataTable
+          label="The principles the site is built on, and what each means in practice"
           head={['Principle', 'What it means in practice']}
           rows={[
             [
@@ -75,7 +76,7 @@ export function SourcesPage() {
             ],
             [
               'Your numbers stay yours',
-              'There\'s no backend: the maths runs in your browser and nothing you type is sent to or stored by us (we use anonymous page-view analytics only). "Copy result link" encodes your figures in the link itself, so share those links thoughtfully.',
+              'There\'s no backend: the maths runs in your browser and nothing you type is sent to or stored by us (we use anonymous page-view analytics only). "Copy result link" encodes your figures in the link itself, including any student loan and pension details you\'ve entered, so share those links thoughtfully.',
             ],
             [
               'Open source',
@@ -94,6 +95,7 @@ export function SourcesPage() {
           button in the app, with what each one actually backs:
         </P>
         <DataTable
+          label="Every source behind the numbers, and what each one backs"
           head={['Source', 'What we use it for']}
           rows={SOURCE_LIST.map((source) => [
             <ExternalLink key="l" href={source.url}>
@@ -122,6 +124,7 @@ export function SourcesPage() {
           right tool:
         </P>
         <DataTable
+          label="Further UK money-guidance resources"
           head={['Resource', "Why it's worth a look"]}
           rows={HELPFUL_LINKS.map((link) => [
             <ExternalLink key="l" href={link.url}>

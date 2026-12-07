@@ -109,7 +109,9 @@ git push -u origin feature/short-description
 ```
 
 Then open a PR into `dev`. CI (`.github/workflows/ci.yml` — typecheck, lint,
-shellcheck, UK spelling, test, build, e2e) must pass before merging.
+shellcheck, UK spelling, test, build, e2e) must pass before merging. `npm run lint`
+treats any oxlint or ESLint warning as a failure, so fix a warning by
+restructuring the code rather than silencing it with a disable comment.
 
 Dependency and GitHub Actions updates arrive on their own: Dependabot
 (`.github/dependabot.yml`) opens weekly PRs into `dev` for npm, the Dockerfile
@@ -121,6 +123,18 @@ comment (`uses: actions/checkout@<sha> # v7.0.1`), so a moved tag can't change
 what CI runs; Dependabot updates the SHA and the comment together. The
 workflows also grant their token only `contents: read`, and don't leave it in
 the checkout. MegaLinter's zizmor audit holds them to all three.
+
+### Dependency overrides
+
+`overrides` in `package.json` pins a transitive dependency that the packages
+above it haven't caught up with yet. Each one is temporary: it exists only
+until the direct dependencies ask for a safe version themselves, and should be
+removed then. `src/lib/packageOverrides.test.ts` checks every entry is a valid
+semver range, is documented here, and is the single version actually installed.
+
+| Override              | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Remove when                                                                                                                                              |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `minimatch` `^11.0.8` | `minimatch <11.0.1` is [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), a denial of service through glob amplification. It reached the tree at `10.x` through `eslint`, `@eslint/config-array` and `@typescript-eslint/typescript-estree`, as 11 moderate `npm audit` findings. `minimatch <11.0.8` adds [GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) and [GHSA-hqmv-qgp3-jx75](https://github.com/advisories/GHSA-hqmv-qgp3-jx75): quadratic pattern compile time, wrong `escape()` output and an unbounded pattern cache. Lint tooling only — nothing ships to users — but a red audit hides a genuine new advisory, and `npm audit fix --force` would downgrade ESLint instead. | `eslint` and `typescript-eslint` depend on `minimatch` >= 11.0.8 themselves. Drop the override, run `npm install`, and check `npm audit` is still clean. |
 
 ## Branching and releases
 

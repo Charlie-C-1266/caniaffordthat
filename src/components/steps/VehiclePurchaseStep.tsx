@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react'
+import { useId, type KeyboardEvent } from 'react'
 import { StepPanel } from '../StepPanel'
 import { RevealTile } from '../RevealTile'
 import { Tile } from '../Tile'
@@ -10,12 +10,12 @@ import { SegmentedControl, type SegmentedOption } from '../SegmentedControl'
 import { SliderField } from '../SliderField'
 import { SummaryBox } from '../SummaryBox'
 import { MethodChip } from './vehiclePurchase/MethodChip'
-import { METHOD_OPTIONS } from './vehiclePurchase/methodOptions'
+import { METHOD_CHIP_PAIRS, METHOD_OPTIONS } from './vehiclePurchase/methodOptions'
 import { TextLink } from '../TextLink'
 import { AprSlider } from '../AprSlider'
 import { VehicleAgeSlider } from '../VehicleAgeSlider'
 import { useCalculator } from '../../state/calculatorContext'
-import { fmt, num } from '../../lib/calculations'
+import { fmt, fmtPenceIfAny, num } from '../../lib/calculations'
 import { TERM_RANGES, UK_AVERAGE_ANNUAL_MILES, estimateBalloon, vehicleAgeAskedOnPurchase } from '../../lib/vehicle'
 import { accentColorFor } from '../../lib/mode'
 import type { BalloonMode, VehicleFinanceMethod } from '../../state/types'
@@ -38,6 +38,11 @@ interface VehiclePurchaseStepProps {
  */
 export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex }: VehiclePurchaseStepProps) {
   const { state, setField, setFields } = useCalculator()
+  // Names the balloon-mode group from its visible heading. The id is on a span
+  // holding only the heading text, so the InfoHint's "?" button — whose
+  // aria-label is the whole hint — stays out of the group's name. Same
+  // approach #201 took for the VED and transport fields (#282).
+  const balloonHeadingId = useId()
   const accent = accentColorFor(state.mode)
   const method = state.vehicleMethod
   const price = num(state.itemPrice)
@@ -80,7 +85,7 @@ export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex
       panelStyle={{ background: 'var(--bg-dark-1)' }}
     >
       <RevealTile revealed={Boolean(state.revealed[index])} style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
-        <Tile maxWidth={640} padding="40px 44px">
+        <Tile maxWidth={640} padding="var(--tile-padding-y, 40px) var(--tile-padding-x, 44px)">
           <Eyebrow color={accent}>Step {index} — Paying for it</Eyebrow>
           <h2
             style={{
@@ -94,15 +99,27 @@ export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex
             How are you buying it?
           </h2>
 
-          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-            {METHOD_OPTIONS.map((option) => (
-              <MethodChip
-                key={option.value}
-                option={option}
-                active={method === option.value}
-                accentColor={accent}
-                onSelect={() => chooseMethod(option.value)}
-              />
+          {/*
+           * Two pairs of chips that wrap as pairs (#339): one row of four on
+           * a wide card, a 2x2 block once the row can't fit, rather than
+           * overflowing the card at 320px or leaving one chip alone on a row.
+           * A pair's 120px basis is what puts the break between 320px (230px
+           * of content) and 360px (270px). On desktop each chip still gets a
+           * quarter of the row, as before.
+           */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+            {METHOD_CHIP_PAIRS.map((pair) => (
+              <div key={pair[0].value} style={{ display: 'flex', gap: 8, flex: '1 1 120px' }}>
+                {pair.map((option) => (
+                  <MethodChip
+                    key={option.value}
+                    option={option}
+                    active={method === option.value}
+                    accentColor={accent}
+                    onSelect={() => chooseMethod(option.value)}
+                  />
+                ))}
+              </div>
             ))}
           </div>
           <div
@@ -114,11 +131,23 @@ export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex
           {method === 'cash' ? (
             <SummaryBox>
               {price > 0 ? (
-                <>
-                  That's <strong style={{ color: 'var(--text-primary)' }}>{fmt(price - deposit)}</strong> on the day
-                  {deposit > 0 && <> after your {fmt(deposit)} deposit / part-exchange</>} — no monthly finance payments. Next up: what it
-                  costs to run.
-                </>
+                price - deposit === 0 ? (
+                  // Savings at or above the price leave nothing to hand over,
+                  // so "That's £0 on the day" named a payment that isn't being
+                  // made (#353). Matches the result's covered-outright wording.
+                  // Cash figures keep their pence when there are any, so 40p
+                  // still owed never reads as £0 and the two add up (#373).
+                  <>
+                    Your <strong style={{ color: 'var(--text-primary)' }}>{fmtPenceIfAny(deposit)}</strong> deposit / part-exchange covers
+                    the whole price — nothing to pay on the day, and no monthly finance payments. Next up: what it costs to run.
+                  </>
+                ) : (
+                  <>
+                    That's <strong style={{ color: 'var(--text-primary)' }}>{fmtPenceIfAny(price - deposit)}</strong> on the day
+                    {deposit > 0 && <> after your {fmtPenceIfAny(deposit)} deposit / part-exchange</>} — no monthly finance payments. Next
+                    up: what it costs to run.
+                  </>
+                )
               ) : (
                 <>Add the car's price in the previous step and we'll show what you'd hand over on the day.</>
               )}
@@ -154,7 +183,7 @@ export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex
                       marginBottom: 10,
                     }}
                   >
-                    The final payment (balloon / GMFV)
+                    <span id={balloonHeadingId}>The final payment (balloon / GMFV)</span>
                     <InfoHint text="On a PCP the lender guarantees the car's value at the end of the deal — the GMFV. Pay it to keep the car, or hand the car back and walk away." />
                   </div>
                   <div style={{ marginBottom: 18 }}>
@@ -163,6 +192,7 @@ export function VehiclePurchaseStep({ index, panelRef, wrapperRef, scrollToIndex
                       options={balloonModeOptions}
                       value={state.balloonMode}
                       onChange={(value) => setField('balloonMode', value)}
+                      ariaLabelledBy={balloonHeadingId}
                     />
                   </div>
 

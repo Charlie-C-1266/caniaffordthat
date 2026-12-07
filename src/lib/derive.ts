@@ -1,6 +1,7 @@
 import { num, fmt, monthsToSave, contributionForGoal, paymentForFinance } from './calculations'
 import { goalById } from './goals'
 import { committedOutgoingsOf, monthlyOutgoingsOf, regularSavingOf, spareCashOf } from './budget'
+import { displayItemName } from './fields'
 import { AFFORDABILITY_MONTHS_CAP } from './affordability'
 import { resultCopy, type ResultKind } from './resultCopy'
 import { budgetBreakdown, type BudgetBreakdown } from './budgetSplit'
@@ -40,7 +41,7 @@ export interface DerivedResult {
   projection: Projection | null
   /** How the monthly commitment sits within the budget — the data behind the budget donut. */
   budget: BudgetBreakdown
-  /** Monthly take-home the plan needs to be affordable, for the reverse "what salary?" panel; `null` when income doesn't affect the plan (a fixed-amount save) or there's no target. */
+  /** Monthly take-home the plan needs to be affordable, for the reverse "what salary?" panel; `null` when income doesn't affect the verdict (a fixed-amount save that runs past the 60-month cap, or the emergency fund's fixed amount) or there's no target. */
   requiredTakeHomeMonthly: number | null
 }
 
@@ -59,10 +60,17 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   const goal = goalById(state.goalId)
   const isEmergency = goal?.kind === 'emergency'
   const isFinance = !isEmergency && state.mode === 'monthly'
+  // You cannot finance a cash buffer, so the fund is saving whatever `mode`
+  // says. Reading `state.mode === 'save'` directly left a gap: an emergency
+  // state carrying `mode: 'monthly'` matched no saving branch and fell into
+  // the finance one, which quoted a loan repayment under saving copy (#342).
+  // `hydrateStateFromUrl` no longer lets a link do that, and this makes the
+  // maths safe for any other path that builds state.
+  const isSave = isEmergency || state.mode === 'save'
   // The emergency fund is save-only but honours the same duration/goal-date
   // toggle as other saving goals, so its plan flavour follows saveFlavor too.
-  const isDuration = state.mode === 'save' && state.saveFlavor === 'duration'
-  const isGoal = state.mode === 'save' && state.saveFlavor === 'goal'
+  const isDuration = isSave && state.saveFlavor === 'duration'
+  const isGoal = isSave && state.saveFlavor === 'goal'
 
   const savings = num(state.savings)
   const essentialSpend = monthlyOutgoingsOf(state)
@@ -79,7 +87,14 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   if (!(takeHome > 0 && grossTarget > 0)) return null
 
   const spareCash = spareCashOf(state)
-  const target = Math.max(0, grossTarget - savings)
+  // Rounded to the penny before clamping (#406). The emergency fund's target
+  // is `coverMonths x essentials`, and multiplying pence values leaves
+  // floating-point noise: a cushion of exactly 3 x £1,160.90 against £3,482.70
+  // saved came out as 4.5e-13 rather than 0, so a fund the user had already
+  // filled was still told to save for "1 month". Money is only ever meaningful
+  // to the penny, and `monthsAlreadyCovered` in resultCopy.ts already works
+  // that way for the same reason.
+  const target = Math.max(0, Math.round((grossTarget - savings) * 100) / 100)
 
   let months = 0
   let contribution = 0
@@ -91,9 +106,17 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   if (isDuration) {
     // The monthly saving is either a share of spare cash or a fixed amount the
     // user typed — both feed the same "how long to reach the target" maths.
-    contribution = state.rateMode === 'amount' ? num(state.monthlyAmount) : spareCash * (state.rate / 100)
+    // Nothing left to save means nothing to put aside each month (#343), so
+    // the breakdown row and budget donut don't claim money the plan doesn't need.
+    contribution = target === 0 ? 0 : state.rateMode === 'amount' ? num(state.monthlyAmount) : spareCash * (state.rate / 100)
     months = monthsToSave(target, contribution, state.growth)
     isFeasible = months !== Infinity
+    // A share of spare cash can never exceed it, so percent mode always fits
+    // by construction. A typed fixed amount can, and used to be waved through
+    // as affordable while the Plan step's own caption said "That's more than
+    // your £2,000 spare cash a month" (#349) — the same question every other
+    // flow asks of a committed £/month.
+    fits = state.rateMode === 'amount' ? contribution <= spareCash : true
   } else if (isGoal) {
     months = Math.max(1, state.goalMonths)
     contribution = contributionForGoal(target, months, state.growth)
@@ -125,14 +148,22 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
   //  - share-of-spare-cash saving: the plan is affordable within the 60-month
   //    cap, so required take-home = essentials + the spare cash whose `rate`%
   //    reaches the target in 60 months.
-  //  - fixed-amount saving is income-independent (you save the same £ whatever
-  //    you earn), so there's nothing to reverse — left null.
+  //  - fixed-amount saving: the amount must fit spare cash (#349), so required
+  //    take-home = essentials + the amount, as for a goal-date save (#392).
+  //    Only while the plan finishes within the 60-month cap, though: a plan
+  //    that takes longer (a £0 or blank amount, which never finishes, included)
+  //    is a "No" at any income, because a higher income doesn't shorten it,
+  //    so there's nothing to reverse and it's left null.
+  //    The emergency fund's fixed amount is left null too, for the same
+  //    reason: its duration verdict reads only the timeline, never spare cash.
   let requiredTakeHomeMonthly: number | null = null
   if (target > 0) {
     if (isDuration) {
       if (state.rateMode === 'percent' && state.rate > 0) {
         const requiredContribution = contributionForGoal(target, AFFORDABILITY_MONTHS_CAP, state.growth)
         requiredTakeHomeMonthly = committedSpend + requiredContribution / (state.rate / 100)
+      } else if (state.rateMode === 'amount' && !isEmergency && months <= AFFORDABILITY_MONTHS_CAP) {
+        requiredTakeHomeMonthly = committedSpend + contribution
       }
     } else {
       requiredTakeHomeMonthly = committedSpend + contribution
@@ -148,15 +179,22 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     contribution,
     target,
     grossTarget,
+    savings,
     spareCash,
     essentialSpend,
     regularSaving,
     takeHome,
+    // The gap spareCashOf floors away, so the copy can name why there is
+    // nothing to save from rather than guessing at the timeline (#356).
+    // Rounded to the penny: the money fields hold pence, and outgoings that
+    // exactly match take-home can otherwise sum to a hair over it.
+    outgoingsShortfall: Math.max(0, Math.round((committedSpend - takeHome) * 100) / 100),
     isFeasible,
     fits,
     isGoal,
     coverMonths: state.coverMonths,
     growth: state.growth,
+    rateMode: state.rateMode,
   })
 
   return {
@@ -180,7 +218,7 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     targetRowLabel: isFinance ? 'AMOUNT TO FINANCE' : 'AMOUNT LEFT TO SAVE',
     goalRowValue: isEmergency
       ? `${goal.name} — ${fmt(grossTarget)} (${state.coverMonths} mo)`
-      : `${state.itemName || goal?.name || 'Your goal'} — ${fmt(grossTarget)}`,
+      : `${displayItemName(state.itemName, goal?.name ?? 'Your goal')} — ${fmt(grossTarget)}`,
     savedRowLabel: isEmergency ? 'ALREADY SET ASIDE' : 'ALREADY SAVED',
     projection,
     budget: budgetBreakdown(state, contribution),

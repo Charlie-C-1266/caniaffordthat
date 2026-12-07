@@ -1,12 +1,23 @@
 import { useState, type KeyboardEvent } from 'react'
-import { isNegativeMoney } from '../lib/fields'
+import { MONEY_MAX, isNegativeMoney } from '../lib/fields'
 
-// `min={0}` only affects the browser's validity styling — a typed or pasted
-// negative still lands in the value, and num() would then silently floor it
-// to 0 downstream, leaving the displayed figure disagreeing with the one the
-// calculations use. Clamp to "0" here so the two can never diverge. The rule
-// itself lives in lib/fields so a shared link is held to the same standard.
-const clampNegative = (raw: string): string => (isNegativeMoney(raw) ? '0' : raw)
+// `min={0}` and `max={MONEY_MAX}` only affect the browser's validity styling
+// — a typed or pasted value outside them still lands in the value, and num()
+// would then hand the maths a figure the field disagrees with. Clamp both
+// ends here so the two can never diverge. The rules themselves live in
+// lib/fields so a shared link is held to the same standard.
+//
+// A negative becomes "0" (#30/#33). Anything above MONEY_MAX becomes
+// MONEY_MAX rather than "0": a 300-digit paste is someone reaching for a very
+// large number, and the cap is the largest one there is, whereas blanking it
+// would lose what they typed (#354). A non-numeric paste is left alone — the
+// number input shows it as empty, and num() reads it as 0, which is what an
+// empty field means.
+const clampMoney = (raw: string): string => {
+  if (isNegativeMoney(raw)) return '0'
+  const parsed = Number(raw.trim())
+  return Number.isFinite(parsed) && parsed > MONEY_MAX ? String(MONEY_MAX) : raw
+}
 
 interface MoneyInputProps {
   /** `id` for the `<input>`, so a `<FieldLabel htmlFor>` can point at it. */
@@ -28,8 +39,20 @@ interface MoneyInputProps {
   onChange: (value: string) => void
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
   accentColor: string
-  /** Border colour while unfocused. Pass the same value as `accentColor` for fields that should always show the accent (the hero price/take-home fields don't change on focus). */
+  /**
+   * Border colour while unfocused. Defaults to `accentColor`, so the
+   * underline is the same colour focused or not — which is why a field left
+   * on the default needs `focusRing` to show it has focus.
+   */
   idleColor?: string
+  /**
+   * Show the shared keyboard focus ring (`:focus-visible` in index.css,
+   * drawn in `--focus-ring`) instead of suppressing it. For the headline
+   * price, salary and take-home inputs, whose underline keeps the accent
+   * colour when focused and so gave no visible cue (#387). The small fields
+   * leave it off: their underline darkens from `idleColor` on focus.
+   */
+  focusRing?: boolean
   fontSize: string
   fontWeight?: number
   fontFamily?: string
@@ -38,7 +61,13 @@ interface MoneyInputProps {
   /** Nudges the "£" glyph to align with the input's baseline — varies per field size. */
   prefixTop: number
   paddingBottom: number
-  paddingLeft: number
+  /**
+   * Room on the left for the "£" prefix. A number is pixels; a string is any
+   * CSS length, which is how the headline fields pass a token that scales with
+   * their font size, so the room kept for the "£" can't fall out of step with
+   * the digits beside it and let the two overlap (#298).
+   */
+  paddingLeft: number | string
 }
 
 /**
@@ -63,6 +92,7 @@ export function MoneyInput({
   prefixTop,
   paddingBottom,
   paddingLeft,
+  focusRing = false,
 }: MoneyInputProps) {
   const [focused, setFocused] = useState(false)
 
@@ -86,8 +116,9 @@ export function MoneyInput({
         aria-describedby={ariaDescribedBy}
         type="number"
         min={0}
+        max={MONEY_MAX}
         value={value}
-        onChange={(e) => onChange(clampNegative(e.target.value))}
+        onChange={(e) => onChange(clampMoney(e.target.value))}
         onKeyDown={(e) => {
           // Block the minus sign at the keystroke, so "-500" can't be typed at
           // all — the paste path is covered by the onChange clamp instead.
@@ -100,7 +131,13 @@ export function MoneyInput({
         style={{
           width: '100%',
           boxSizing: 'border-box',
-          padding: `0 0 ${paddingBottom}px ${paddingLeft}px`,
+          // Longhands rather than the `padding` shorthand: `paddingLeft` may
+          // be a `var(...)` token, and React applies a number as pixels for
+          // either property, so neither needs converting here.
+          paddingTop: 0,
+          paddingRight: 0,
+          paddingBottom,
+          paddingLeft,
           fontSize,
           fontWeight,
           border: 'none',
@@ -108,7 +145,9 @@ export function MoneyInput({
           background: 'transparent',
           color: 'var(--text-primary)',
           fontFamily,
-          outline: 'none',
+          // Left unset with `focusRing`, so the global :focus-visible rule
+          // draws the ring; an inline `none` would beat it.
+          outline: focusRing ? undefined : 'none',
         }}
       />
     </div>

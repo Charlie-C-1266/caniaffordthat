@@ -5,6 +5,7 @@ import { renderWithCalculator, calculator } from './test/renderWithCalculator'
 import { App } from './App'
 import { flowForGoal } from './lib/flow'
 import { GOALS, goalById } from './lib/goals'
+import { installResizeObserver } from './test/resizeObserver'
 
 // App owns two things nothing else does: the switch that maps each
 // FlowStep.id to its component (no `default`, no exhaustiveness check, so a
@@ -54,6 +55,8 @@ function activeRailIndex(): number {
 describe('App', () => {
   beforeEach(() => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+    // The goal carousel measures its stage to keep clipped cards out of the tab order.
+    installResizeObserver()
     scrollTo = vi.fn()
     vi.stubGlobal('scrollTo', scrollTo)
     replaceState = vi.spyOn(window.history, 'replaceState')
@@ -182,7 +185,9 @@ describe('App', () => {
       expect(screen.getByRole('heading', { level: 2, name: /How do you want\s*to plan it\?/ })).toBeTruthy()
       // The result headline is a figure, so it is matched by shape rather
       // than spelled out — the copy is ResultHeadline's business.
-      expect(screen.getByRole('heading', { level: 2, name: /months? —/ })).toBeTruthy()
+      // `\s` rather than a space: the dash is joined to "months" by a no-break
+      // space (#361).
+      expect(screen.getByRole('heading', { level: 2, name: /months?\s—/ })).toBeTruthy()
 
       // Four questions where there were four separate h1s before, under the
       // one h1 that remains.

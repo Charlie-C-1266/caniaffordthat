@@ -5,13 +5,14 @@ import { Tile } from '../Tile'
 import { Eyebrow } from '../Eyebrow'
 import { FieldLabel } from '../FieldLabel'
 import { Icon } from '../Icon'
-import { InfoHint } from '../InfoHint'
 import { LabeledMoneyField } from '../LabeledMoneyField'
+import { MoneyFieldGrid } from '../MoneyFieldGrid'
 import { UnderlineInput } from '../UnderlineInput'
 import { MoneyInput } from '../MoneyInput'
 import { SliderField } from '../SliderField'
 import { SummaryBox } from '../SummaryBox'
 import { ModeToggle } from './details/ModeToggle'
+import { StepTitle } from './details/StepTitle'
 import { useCalculator } from '../../state/calculatorContext'
 import { useDebouncedAdvance } from '../../hooks/useDebouncedAdvance'
 import { num, fmt } from '../../lib/calculations'
@@ -110,10 +111,11 @@ export function DetailsStep({ index, panelRef, wrapperRef, scrollToIndex }: Deta
                   <Eyebrow color={accent} marginBottom={2}>
                     Step {index} — {goal.tag}
                   </Eyebrow>
-                  <div style={{ fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {presentation.heading ?? goal.name}
-                    {presentation.hint !== null && <InfoHint text={presentation.hint} />}
-                  </div>
+                  <StepTitle
+                    title={presentation.heading ?? goal.name}
+                    hint={presentation.hint}
+                    isHeading={goal.priceHeadline === undefined}
+                  />
                 </div>
               </div>
 
@@ -143,7 +145,7 @@ export function DetailsStep({ index, panelRef, wrapperRef, scrollToIndex }: Deta
                   >
                     Your monthly essentials (defaulted to £0 — adjust what applies)
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 18px', marginBottom: 20 }}>
+                  <MoneyFieldGrid rowGap={14} marginBottom={20}>
                     {OUTGOING_FIELD_KEYS.map((key) => (
                       <LabeledMoneyField
                         key={key}
@@ -152,7 +154,7 @@ export function DetailsStep({ index, panelRef, wrapperRef, scrollToIndex }: Deta
                         onChange={(value) => setField(key, value)}
                       />
                     ))}
-                  </div>
+                  </MoneyFieldGrid>
                   <SummaryBox>
                     That's <strong style={{ color: 'var(--text-primary)' }}>{fmt(emergencyTarget)}</strong> — {state.coverMonths} month
                     {state.coverMonths === 1 ? '' : 's'} of your {fmt(essentials)} monthly essentials.
@@ -201,12 +203,13 @@ export function DetailsStep({ index, panelRef, wrapperRef, scrollToIndex }: Deta
                     value={state.itemPrice}
                     onChange={handlePriceChange}
                     onKeyDown={handlePriceKeyDown}
+                    focusRing
                     accentColor={accent}
                     fontSize="var(--fs-price)"
                     prefixFontSize="var(--fs-prefix-lg)"
                     prefixTop={6}
                     paddingBottom={14}
-                    paddingLeft={38}
+                    paddingLeft="var(--pad-price-left)"
                   />
                   {goal.kind === 'vehicle' && (
                     <div style={{ marginTop: 30 }}>

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { ResultChart } from './ResultChart'
 import { budgetBreakdown } from '../../lib/budgetSplit'
 import { CHART_MONTHS_CAP, type Projection } from '../../lib/projection'
 import { DEFAULT_STATE } from '../../state/defaults'
+import { installResizeObserver } from '../../test/resizeObserver'
 
 // ResultChart's children are each tested directly (BudgetDonut.test.tsx,
 // ProjectionChart.test.tsx, ProjectionTable.test.tsx); what has no coverage is
@@ -27,9 +28,9 @@ function projection(overrides: Partial<Projection> = {}): Projection {
   return {
     kind: 'save',
     points: [
-      { month: 0, value: 0, dateLabel: 'September 2026' },
-      { month: 1, value: 400, dateLabel: 'October 2026' },
-      { month: 2, value: 800, dateLabel: 'November 2026' },
+      { month: 0, value: 0, dateLabel: 'September 2026', shortDateLabel: 'Sept 2026' },
+      { month: 1, value: 400, dateLabel: 'October 2026', shortDateLabel: 'Oct 2026' },
+      { month: 2, value: 800, dateLabel: 'November 2026', shortDateLabel: 'Nov 2026' },
     ],
     target: 8000,
     months: MONTHS,
@@ -62,6 +63,7 @@ const tableIsShown = () => screen.queryByText('% of goal') !== null
 const captionText = () => `Showing the first ${CHART_MONTHS_CAP} months — the full term is ${MONTHS} months.`
 
 describe('ResultChart', () => {
+  beforeEach(installResizeObserver)
   afterEach(cleanup)
 
   describe('with no projection to show', () => {
@@ -175,5 +177,35 @@ describe('ResultChart', () => {
     )
 
     expect(screen.getByText('Balance repaid over time')).toBeTruthy()
+  })
+  // #282: the toggle's wrapper had no role and no name, and the title beside
+  // it changes with the view, so there was nothing to tell a screen reader
+  // what the three buttons were for.
+  describe('the view toggle group (#282)', () => {
+    it('names the group, and keeps that name in all three views', () => {
+      render(
+        <ResultChart
+          projection={projection()}
+          budget={BUDGET}
+          chartTitle={CHART_TITLE}
+          newCostLabel={NEW_COST_LABEL}
+          accentColor={ACCENT}
+          months={MONTHS}
+        />,
+      )
+
+      for (const view of ['Budget', 'Table', 'Balance']) {
+        const group = screen.getByRole('group', { name: 'Result view' })
+        expect(group.getAttribute('aria-label')).toBe('Result view')
+        // All three view buttons live in that one group.
+        expect(group.querySelectorAll('button')).toHaveLength(3)
+
+        fireEvent.click(screen.getByRole('button', { name: view }))
+      }
+
+      // Still named after cycling back round, even though the heading beside
+      // it changed each time.
+      expect(screen.getByRole('group', { name: 'Result view' })).toBeTruthy()
+    })
   })
 })

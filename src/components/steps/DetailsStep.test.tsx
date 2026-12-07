@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import { renderWithCalculator, calculator } from '../../test/renderWithCalculator'
 import { DetailsStep } from './DetailsStep'
 import { OUTGOING_FIELD_KEYS, OUTGOING_FIELD_LABELS } from '../../lib/budget'
@@ -31,6 +31,15 @@ function renderEmergencyDetails(coverMonths?: number) {
 function bandRow(text: string): HTMLElement | null {
   return screen.queryByText(text)
 }
+
+/**
+ * The step tile's padding, as it reaches the DOM. Since #316 each step passes
+ * `var(--tile-padding-*, <today's desktop value>)`: the property is defined
+ * only under the phone media query, so the fallback is what keeps desktop
+ * exactly as it was, and a pixel-only string here would mean a step had been
+ * left behind.
+ */
+const tilePadding = () => document.querySelector<HTMLElement>('[style*="--tile-padding-x"]')?.style.padding ?? ''
 
 describe('DetailsStep emergency-fund cover band copy', () => {
   afterEach(() => {
@@ -290,6 +299,16 @@ describe('DetailsStep standard-goal path', () => {
     })
   })
 
+  // #396: every step's question is an h2 (#168). A priced goal's is its
+  // price headline, so the title beside the icon must not be a second one.
+  describe('the step title beside the icon', () => {
+    it.each(['car', 'holiday', 'luxury', 'big'] as const)('is not a heading for %s, whose price headline is the one h2', (goalId) => {
+      renderStandardDetails(goalId)
+      expect(screen.getAllByRole('heading')).toHaveLength(1)
+      expect(screen.getByRole('heading', { level: 2 }).id).not.toBe('')
+    })
+  })
+
   describe('the deposit field', () => {
     it('is shown for the Vehicle goal only', () => {
       renderStandardDetails('car')
@@ -345,9 +364,37 @@ describe('DetailsStep standard-goal path', () => {
       expect(calculator().state.mode).toBe('save')
     })
 
+    it.each([
+      ['save', 'save'],
+      ['finance', 'monthly'],
+    ] as const)('exposes a group named by the visible question in %s mode (#282)', (_case, mode) => {
+      renderStandardDetails('big')
+      if (mode === 'monthly') fireEvent.click(screen.getByRole('button', { name: 'Pay monthly' }))
+
+      const group = screen.getByRole('group', { name: 'How do you plan to pay?' })
+      // The name holds whichever option is selected.
+      expect(
+        within(group)
+          .getByRole('button', { name: mode === 'save' ? 'Save up for it' : 'Pay monthly' })
+          .getAttribute('aria-pressed'),
+      ).toBe('true')
+    })
+
     it('is hidden for the Vehicle goal, whose purchase step asks the same question', () => {
       renderStandardDetails('car')
       expect(screen.queryByText('How do you plan to pay?')).toBeNull()
+    })
+
+    it('renders no unnamed group on the emergency fund, which hides the toggle', () => {
+      // The one goal with no ModeToggle. Every group on the step must still
+      // have a name — an unnamed one is the bug #282 fixed.
+      renderWithCalculator(<DetailsStep index={STEP_INDEX} panelRef={noop} wrapperRef={noop} scrollToIndex={noop} />)
+      act(() => calculator().setField('goalId', 'emergency'))
+
+      expect(screen.queryByRole('group', { name: 'How do you plan to pay?' })).toBeNull()
+      for (const group of screen.queryAllByRole('group')) {
+        expect(group.hasAttribute('aria-label') || group.hasAttribute('aria-labelledby')).toBe(true)
+      }
     })
 
     it('is hidden for the emergency fund', () => {
@@ -373,6 +420,16 @@ describe('DetailsStep standard-goal path', () => {
 describe('DetailsStep emergency-fund essentials grid', () => {
   afterEach(() => {
     cleanup()
+  })
+
+  it('makes "How big a cushion?" the step\'s one heading, an h2, since the fund has no price headline (#396)', () => {
+    renderEmergencyDetails()
+    const headings = screen.getAllByRole('heading')
+    expect(headings).toHaveLength(1)
+    expect(headings[0].tagName).toBe('H2')
+    expect(headings[0].textContent).toBe('How big a cushion?')
+    // Its info hint stays inline beside it, outside the heading's name.
+    expect(headings[0].parentElement?.querySelector('button')).not.toBeNull()
   })
 
   it('writes each essentials field to its own state key and re-totals the target', () => {
@@ -471,4 +528,9 @@ describe('DetailsStep emergency-fund essentials grid', () => {
       expect(unnamed.map((input) => input.getAttribute('placeholder') ?? input.type)).toEqual([])
     })
   })
+})
+
+it('takes its tile padding from the properties that tighten on a phone (#316)', () => {
+  renderStandardDetails('big')
+  expect(tilePadding()).toBe('var(--tile-padding-y, 46px) var(--tile-padding-x, 44px)')
 })

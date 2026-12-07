@@ -6,13 +6,14 @@ import { Eyebrow } from '../Eyebrow'
 import { FieldLabel } from '../FieldLabel'
 import { FieldGroupHeading } from '../FieldGroupHeading'
 import { LabeledMoneyField } from '../LabeledMoneyField'
+import { MoneyFieldGrid } from '../MoneyFieldGrid'
 import { MoneyInput } from '../MoneyInput'
 import { SegmentedControl, type SegmentedOption } from '../SegmentedControl'
-import { TextLink } from '../TextLink'
+import { AboutYourPay } from './budget/AboutYourPay'
+import { PayslipBreakdown } from './budget/PayslipBreakdown'
 import { useCalculator } from '../../state/calculatorContext'
-import { fmt, num } from '../../lib/calculations'
-import { monthlyTakeHomeFromGross } from '../../lib/salary'
-import { CURRENT_TAX_YEAR } from '../../lib/taxYears'
+import { num } from '../../lib/calculations'
+import { deductionsTakeAllPay, payProfileOf, takeHomeFor, type PayProfileState } from '../../lib/payProfile'
 import { OUTGOING_FIELD_KEYS, OUTGOING_FIELD_LABELS, REGULAR_SAVING_LABEL, type OutgoingFieldKey } from '../../lib/budget'
 import { goalById, presentationFor } from '../../lib/goals'
 import { accentColorFor } from '../../lib/mode'
@@ -25,8 +26,16 @@ const TAKE_HOME_MODE_OPTIONS: readonly SegmentedOption<TakeHomeMode>[] = [
   { value: 'salary', label: 'Annual salary', activeBackground: 'var(--surface-selected)', activeColor: 'var(--text-primary)' },
 ]
 
-/** Rounds a computed take-home to whole pence, so the stored value isn't a long float. */
-const roundPence = (n: number): number => Math.round(n * 100) / 100
+/**
+ * Said under the payslip when "About your pay" leaves no take-home at all
+ * (#317). Before this, Enter simply did nothing on the step and the payslip
+ * showed a bare `TAKE-HOME £0.00` with no explanation. Worded for whichever
+ * deductions are on, since the pension is what the user has to lower either
+ * way: the loans are a percentage over a threshold and can never take
+ * everything.
+ */
+export const DEDUCTIONS_TAKE_ALL_PAY_NOTE =
+  'These deductions take all of this salary, so there\u2019s nothing left to plan with. Lower the pension contribution in \u201cAbout your pay\u201d to see a result.'
 
 interface BudgetStepProps {
   /** Position in the active flow — the eyebrow number and the Enter-advance target follow it. */
@@ -61,24 +70,34 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
   const incomeInputId = useId()
 
   // Take-home entry: typed directly, or worked out from an annual salary. In
-  // salary mode the tax engine computes the monthly take-home and writes it to
-  // `takeHome`, so everything downstream (spare cash, the verdict, the reverse
-  // flip) reads a single source of truth and needs no salary awareness.
+  // salary mode the tax engine computes the monthly take-home, under the pay
+  // profile from "About your pay", and writes it to `takeHome`, so everything
+  // downstream (spare cash, the verdict, the reverse flip) reads a single
+  // source of truth and needs no salary awareness. Anything that changes the
+  // salary or the profile re-works it.
   const salaryMode = state.takeHomeMode === 'salary'
-  const monthlyTakeHome = monthlyTakeHomeFromGross(num(state.grossSalary))
+  const profile = payProfileOf(state)
+  const deductionsTakeAll = deductionsTakeAllPay(state)
 
   const handleSalaryChange = (value: string) => {
-    setFields({ grossSalary: value, takeHome: num(value) > 0 ? String(roundPence(monthlyTakeHomeFromGross(num(value)))) : '' })
+    setFields({ grossSalary: value, takeHome: takeHomeFor(value, profile) })
   }
 
   const handleTakeHomeModeChange = (mode: TakeHomeMode) => {
     // Switching to salary mode with a salary already typed syncs take-home to
     // it; otherwise just flip the toggle and leave take-home untouched.
     if (mode === 'salary' && num(state.grossSalary) > 0) {
-      setFields({ takeHomeMode: 'salary', takeHome: String(roundPence(monthlyTakeHomeFromGross(num(state.grossSalary)))) })
+      setFields({ takeHomeMode: 'salary', takeHome: takeHomeFor(state.grossSalary, profile) })
     } else {
       setField('takeHomeMode', mode)
     }
+  }
+
+  // In take-home mode the figure typed is already net of these, so it stays
+  // as typed; they only feed the "what salary would this take?" panel.
+  const handleProfileChange = (patch: Partial<PayProfileState>) => {
+    const resync = salaryMode && num(state.grossSalary) > 0
+    setFields(resync ? { ...patch, takeHome: takeHomeFor(state.grossSalary, payProfileOf({ ...state, ...patch })) } : patch)
   }
 
   // What differs by kind of goal: see KIND_PRESENTATION in lib/goals.ts.
@@ -94,7 +113,9 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
   const takeHomeMonthly = num(state.takeHome)
   const regularSaving = num(state.savingsMonthly)
   const savingRateCaption =
-    takeHomeMonthly > 0 && regularSaving > 0 ? `That's ${Math.round((regularSaving / takeHomeMonthly) * 100)}% of your take-home pay.` : ''
+    takeHomeMonthly > 0 && regularSaving > 0
+      ? `That's ${Math.round((regularSaving / takeHomeMonthly) * 100)}% of your take-home pay.`
+      : undefined
 
   const { regularSavingHint } = presentation
   const outgoingLabel = (key: OutgoingFieldKey): string => presentation.outgoingOverrides[key]?.label ?? OUTGOING_FIELD_LABELS[key]
@@ -121,23 +142,17 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
   const puttingAwaySection = (
     <div style={{ marginTop: outgoings.length > 0 ? 26 : 0 }}>
       <FieldGroupHeading>Money you&rsquo;re already putting away</FieldGroupHeading>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 18px' }}>
-        <div>
-          <LabeledMoneyField
-            label={REGULAR_SAVING_LABEL}
-            hint={regularSavingHint}
-            value={state.savingsMonthly}
-            onChange={(value) => setField('savingsMonthly', value)}
-            onKeyDown={handleEnterAdvance}
-          />
-          {savingRateCaption && (
-            <div style={{ marginTop: 8, fontSize: 'var(--fs-helper)', color: 'var(--text-tertiary-dim)', fontWeight: 600 }}>
-              {savingRateCaption}
-            </div>
-          )}
-        </div>
+      <MoneyFieldGrid rowGap={16}>
+        <LabeledMoneyField
+          label={REGULAR_SAVING_LABEL}
+          hint={regularSavingHint}
+          caption={savingRateCaption}
+          value={state.savingsMonthly}
+          onChange={(value) => setField('savingsMonthly', value)}
+          onKeyDown={handleEnterAdvance}
+        />
         {savingsField}
-      </div>
+      </MoneyFieldGrid>
     </div>
   )
 
@@ -150,7 +165,7 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
       panelStyle={{ background: 'var(--bg-dark-1)' }}
     >
       <RevealTile revealed={Boolean(state.revealed[index])} style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
-        <Tile maxWidth={680} padding="48px 48px">
+        <Tile maxWidth={680} padding="var(--tile-padding-y, 48px) var(--tile-padding-x, 48px)">
           <Eyebrow color={accent} marginBottom={16}>
             Step {index} — Your budget
           </Eyebrow>
@@ -168,7 +183,13 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
 
           <div style={{ marginBottom: 24 }}>
             <div style={{ marginBottom: 14 }}>
-              <SegmentedControl options={TAKE_HOME_MODE_OPTIONS} value={state.takeHomeMode} onChange={handleTakeHomeModeChange} size="sm" />
+              <SegmentedControl
+                options={TAKE_HOME_MODE_OPTIONS}
+                value={state.takeHomeMode}
+                onChange={handleTakeHomeModeChange}
+                size="sm"
+                ariaLabel="How you'll enter your income"
+              />
             </div>
             <FieldLabel htmlFor={incomeInputId}>{salaryMode ? 'Annual salary (before tax)' : 'Take-home pay / month'}</FieldLabel>
             {salaryMode ? (
@@ -178,28 +199,38 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
                   value={state.grossSalary}
                   onChange={handleSalaryChange}
                   onKeyDown={handleEnterAdvance}
+                  focusRing
                   accentColor={accent}
                   fontSize="var(--fs-price-md)"
                   prefixFontSize="var(--fs-prefix-md)"
                   prefixTop={4}
                   paddingBottom={10}
-                  paddingLeft={30}
+                  paddingLeft="var(--pad-price-md-left)"
                 />
-                {num(state.grossSalary) > 0 && (
-                  <div style={{ marginTop: 12, fontSize: 'var(--fs-body)', color: 'var(--text-secondary)', fontWeight: 500 }}>
-                    ≈{' '}
-                    <span className="mono" style={{ color: 'var(--text-primary)', fontWeight: 700 }}>
-                      {fmt(monthlyTakeHome)}
-                    </span>
-                    /month take-home after tax &amp; NI
-                    <div style={{ marginTop: 5, fontSize: 'var(--fs-helper)', color: 'var(--text-tertiary-dim)', fontWeight: 600 }}>
-                      England, Wales &amp; NI, {CURRENT_TAX_YEAR.label} — single PAYE salary, no student loan or pension.{' '}
-                      <TextLink href="/methodology/salary/" newTab>
-                        How this is worked out →
-                      </TextLink>
+                {num(state.grossSalary) > 0 && <PayslipBreakdown grossAnnual={num(state.grossSalary)} profile={profile} />}
+                {/*
+                 * The live region is mounted for the whole of salary mode and
+                 * left empty until it has something to say: a region inserted
+                 * into the DOM at the same moment its text appears is not
+                 * reliably announced — it has to already be there for the
+                 * change to be noticed. Same reasoning as ResultActions'
+                 * copy announcement.
+                 */}
+                <div role="status">
+                  {deductionsTakeAll && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        fontSize: 'var(--fs-helper)',
+                        fontWeight: 600,
+                        lineHeight: 1.45,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      {DEDUCTIONS_TAKE_ALL_PAY_NOTE}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </>
             ) : (
               <MoneyInput
@@ -207,20 +238,25 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
                 value={state.takeHome}
                 onChange={(value) => setField('takeHome', value)}
                 onKeyDown={handleEnterAdvance}
+                focusRing
                 accentColor={accent}
                 fontSize="var(--fs-price-md)"
                 prefixFontSize="var(--fs-prefix-md)"
                 prefixTop={4}
                 paddingBottom={10}
-                paddingLeft={30}
+                paddingLeft="var(--pad-price-md-left)"
               />
             )}
+          </div>
+
+          <div style={{ marginTop: -6, marginBottom: 26 }}>
+            <AboutYourPay salaryMode={salaryMode} accentColor={accent} onChange={handleProfileChange} />
           </div>
 
           {outgoings.length > 0 && (
             <>
               <FieldGroupHeading>Monthly outgoings (defaulted to £0 — adjust what applies to you)</FieldGroupHeading>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px 18px' }}>
+              <MoneyFieldGrid rowGap={16}>
                 {outgoings.map((key) => (
                   <LabeledMoneyField
                     key={key}
@@ -231,7 +267,7 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
                     onKeyDown={handleEnterAdvance}
                   />
                 ))}
-              </div>
+              </MoneyFieldGrid>
             </>
           )}
           {puttingAwaySection}

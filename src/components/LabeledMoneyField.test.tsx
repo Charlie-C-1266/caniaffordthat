@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { LabeledMoneyField } from './LabeledMoneyField'
+import { MoneyFieldGrid } from './MoneyFieldGrid'
 
 // This pairs a FieldLabel with a MoneyInput for five call sites (the budget
 // and essentials grids, the car deposit, the fixed monthly saving). Its own
@@ -25,6 +26,9 @@ const getLabel = (container: HTMLElement): HTMLLabelElement => {
   if (!el) throw new Error('expected LabeledMoneyField to render a label')
   return el
 }
+
+/** The field's outermost element: the label sits in a wrapper inside it. */
+const fieldRoot = (container: HTMLElement) => getLabel(container).parentElement?.parentElement as HTMLElement
 
 /** A controlled harness, mirroring how every real call site owns the value in state. */
 function Harness({ label = 'Rent or mortgage', variant, initial = '' }: { label?: string; variant?: 'grid' | 'single'; initial?: string }) {
@@ -167,5 +171,52 @@ describe('LabeledMoneyField', () => {
     )
     expect(getLabel(container).textContent).toBe('Insurance a year')
     expect(getLabel(container).querySelector('small')?.textContent).toBe('a year')
+  })
+
+  it('keeps the focus ring off, since its underline darkening is its focus cue (#387)', () => {
+    render(<LabeledMoneyField label="Rent" value="" onChange={() => {}} />)
+    fireEvent.focus(getInput())
+    expect(getInput().style.outlineStyle).toBe('none')
+  })
+
+  it('shows a caption under the input when given one, and nothing otherwise', () => {
+    const { container, rerender } = render(
+      <LabeledMoneyField label="Saving" value="" onChange={() => {}} caption="That's 10% of your take-home pay." />,
+    )
+    const caption = screen.getByText("That's 10% of your take-home pay.")
+    // After the input, in the same box, so in a grid it shares the input's row.
+    expect(getInput().closest('div')?.parentElement?.contains(caption)).toBe(true)
+    expect(getInput().compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    rerender(<LabeledMoneyField label="Saving" value="" onChange={() => {}} />)
+    expect(container.textContent).toBe('Saving£')
+  })
+
+  // #398: in a MoneyFieldGrid the field becomes a two-row subgrid, label row
+  // then input row, so inputs in a row line up whatever their labels wrap to.
+  // The alignment itself is measured in e2e/money-field-grid-alignment.spec.ts.
+  describe('in a MoneyFieldGrid', () => {
+    it('spans two of the grid rows as a subgrid, label at the foot of one and input at the top of the next', () => {
+      const { container } = render(
+        <MoneyFieldGrid rowGap={16}>
+          <LabeledMoneyField label="Rent" value="" onChange={() => {}} />
+        </MoneyFieldGrid>,
+      )
+      const root = fieldRoot(container)
+      expect(root.style.display).toBe('grid')
+      expect(root.style.gridRow).toBe('span 2')
+      expect(root.style.gridTemplateRows).toBe('subgrid')
+      expect(root.style.rowGap).toBe('0px')
+      expect(getLabel(container).parentElement?.style.alignSelf).toBe('end')
+      expect(getInput().parentElement?.parentElement?.style.alignSelf).toBe('start')
+    })
+
+    it('lays out as a plain block outside one', () => {
+      const { container } = render(<LabeledMoneyField label="Rent" value="" onChange={() => {}} />)
+      const root = fieldRoot(container)
+      expect(root.style.display).toBe('')
+      expect(root.style.gridRow).toBe('')
+      expect(root.style.minWidth).toBe('0px')
+    })
   })
 })

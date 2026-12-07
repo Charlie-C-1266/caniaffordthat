@@ -66,6 +66,22 @@ export interface VehicleGoal extends GoalBase {
   depositLabel: string
 }
 
+/**
+ * The car goal's seeded interest rate: a representative dealer-finance APR.
+ *
+ * It has to sit on `APR_RANGE`'s 0.5% grid, which is what the APR slider
+ * steps in and what a shared link is snapped to. It used to be 9.9%, a rate
+ * the controls themselves could never produce (#376): the slider's thumb sat
+ * at 10% while its label read "9.9%", and "Copy result link" then changed the
+ * result — `growth=9.9` hydrated to 10 and a £20,000 PCP went from £317 to
+ * £318 a month. 10% is the nearest value on the grid.
+ *
+ * The vehicle methodology page's worked example reads this too, so the
+ * published example and the calculator's default can't drift apart.
+ * `sliderRanges.test.ts` fails if any goal seed falls off its grid again.
+ */
+export const CAR_REPRESENTATIVE_APR = 10
+
 /** One goal in the picker carousel and the tailored copy/behaviour it drives. */
 export type Goal = StandardGoal | EmergencyGoal | VehicleGoal
 
@@ -91,9 +107,9 @@ export const GOALS: readonly Goal[] = [
     namePlaceholder: 'e.g. Volkswagen Golf',
     priceHeadline: 'How much is the car?',
     depositLabel: 'Deposit / part-exchange',
-    // 48 months is the typical PCP/HP term; 9.9% APR is a representative
+    // 48 months is the typical PCP/HP term; the APR is a representative
     // dealer-finance rate (both fully adjustable in the purchase step).
-    seeds: { mode: 'monthly', saveFlavor: 'duration', term: 48, growth: 9.9 },
+    seeds: { mode: 'monthly', saveFlavor: 'duration', term: 48, growth: CAR_REPRESENTATIVE_APR },
   },
   {
     id: 'holiday',
@@ -195,13 +211,14 @@ export interface KindPresentation {
 
 // Anything already deducted from the payslip must not be entered again: in
 // take-home mode the figure typed in is net of a workplace pension already,
-// and in salary mode the tax engine models no pension at all (see
-// lib/salary.ts), so counting one here would be wrong in both directions.
+// and salary mode will take a pension in through the pay profile (see
+// lib/deductions.ts) rather than through this field. Counting one here would
+// be wrong in both directions.
 const REGULAR_SAVING_HINT =
-  'Money you put away each month — savings pots, ISAs, investments. Leave out anything already taken off your payslip, like a workplace pension.'
+  'Money you put away each month — savings pots, ISAs, investments. Leave out anything already taken off your payslip, like a workplace pension — that goes under “About your pay”.'
 
 const STANDARD_PRESENTATION: KindPresentation = {
-  details: { heading: null, hint: null, tilePadding: '46px 44px', wrapperHeightVh: 160 },
+  details: { heading: null, hint: null, tilePadding: 'var(--tile-padding-y, 46px) var(--tile-padding-x, 44px)', wrapperHeightVh: 160 },
   budget: {
     // U+2028 is a mandatory line break (Unicode line-breaking class BK), so the
     // heading always breaks after "in,", as other step headings do with <br />.
@@ -224,7 +241,7 @@ export const KIND_PRESENTATION: Record<GoalKind, KindPresentation> = {
     details: {
       heading: 'How big a cushion?',
       hint: 'A common rule of thumb is 3–6 months of essential spending set aside.',
-      tilePadding: '34px 44px',
+      tilePadding: 'var(--tile-padding-y, 34px) var(--tile-padding-x, 44px)',
       wrapperHeightVh: 150,
     },
     budget: {
@@ -235,7 +252,7 @@ export const KIND_PRESENTATION: Record<GoalKind, KindPresentation> = {
       // The emergency fund has a second trap of its own: saving already going
       // into the cushion being built is the very thing this goal is about.
       regularSavingHint:
-        "Money you put away each month that isn't going into this cushion — other savings pots or investments. Leave out anything already taken off your payslip, like a workplace pension.",
+        "Money you put away each month that isn't going into this cushion — other savings pots or investments. Leave out anything already taken off your payslip, like a workplace pension — that goes under “About your pay”.",
       outgoingOverrides: {},
     },
     resultFallback: 'Scroll back up and add your take-home pay and monthly essentials to see your result.',

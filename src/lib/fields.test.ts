@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isNegativeMoney, isMoneyValue, sanitiseItemName, ITEM_NAME_MAX_LENGTH } from './fields'
+import { displayItemName, isNegativeMoney, isMoneyValue, sanitiseItemName, ITEM_NAME_MAX_LENGTH, MONEY_MAX } from './fields'
 
 describe('isNegativeMoney', () => {
   it('spots a negative figure', () => {
@@ -23,7 +23,9 @@ describe('isNegativeMoney', () => {
 
 describe('isMoneyValue', () => {
   it('accepts a finite, non-negative figure', () => {
-    const values = ['0', '1200', '1200.50', '.5', '0.001', '1e308']
+    // MONEY_MAX replaces the 1e308 this list used to carry: since #354 that
+    // is above the ceiling, and the cap itself is now the largest valid value.
+    const values = ['0', '1200', '1200.50', '.5', '0.001', String(MONEY_MAX), '1e9', '1e3', '2.5e+2']
     // Filtering rather than asserting in a loop so a failure names the value.
     expect(values.filter((value) => !isMoneyValue(value))).toEqual([])
   })
@@ -34,6 +36,13 @@ describe('isMoneyValue', () => {
 
   it('rejects non-numeric junk', () => {
     expect(['abc', '12abc', '£1200', '1,200'].filter(isMoneyValue)).toEqual([])
+  })
+
+  it('rejects a figure above the cap, which used to be accepted as "very large but finite" (#354)', () => {
+    // 1e308 printed a 300-digit figure that ran off the result card. The
+    // bound is inclusive, so the cap itself stays valid — asserted above too.
+    expect(isMoneyValue(String(MONEY_MAX))).toBe(true)
+    expect([String(MONEY_MAX + 1), '1e308', '1.1e9', '2000000000', '1e999'].filter(isMoneyValue)).toEqual([])
   })
 
   it('rejects figures Number() reads but the number input cannot display', () => {
@@ -109,5 +118,47 @@ describe('sanitiseItemName', () => {
     const result = sanitiseItemName(emoji)
     expect(Array.from(result)).toHaveLength(ITEM_NAME_MAX_LENGTH)
     expect(result.endsWith('🚗')).toBe(true)
+  })
+})
+
+/*
+ * #420. `state.itemName || fallback` let a name of only spaces through,
+ * because "   " is truthy, so the result card's GOAL/CAR row rendered as
+ * "    — £1,000" — a row that looks empty. `sanitiseItemName` deliberately
+ * leaves ordinary whitespace alone, so the trim belongs at the point of
+ * display.
+ */
+describe('displayItemName', () => {
+  it.each([
+    ['', 'empty'],
+    [' ', 'one space'],
+    ['   ', 'several spaces'],
+    ['\t', 'a tab'],
+    ['\n', 'a newline'],
+    ['\u00a0', 'a non-breaking space'],
+  ])('falls back to the goal name for %j (%s)', (itemName) => {
+    expect(displayItemName(itemName, 'Big purchase')).toBe('Big purchase')
+  })
+
+  it('trims the padding off a real name', () => {
+    expect(displayItemName('  Sofa  ', 'Big purchase')).toBe('Sofa')
+    expect(displayItemName('\tDining table\n', 'Big purchase')).toBe('Dining table')
+  })
+
+  it('leaves an ordinary name exactly as it is', () => {
+    expect(displayItemName('New kitchen', 'Big purchase')).toBe('New kitchen')
+    // Inner spacing is the name, not padding.
+    expect(displayItemName('Dining table and six chairs', 'Big purchase')).toBe('Dining table and six chairs')
+  })
+
+  it('leaves a name at the length cap alone, so nothing re-truncates it', () => {
+    const exact = 'a'.repeat(ITEM_NAME_MAX_LENGTH)
+    expect(displayItemName(exact, 'Big purchase')).toBe(exact)
+    expect(displayItemName(exact, 'Big purchase')).toHaveLength(ITEM_NAME_MAX_LENGTH)
+  })
+
+  it('honours whichever fallback the caller gives it', () => {
+    // The vehicle card's generic label, rather than a goal name.
+    expect(displayItemName('   ', 'Vehicle')).toBe('Vehicle')
   })
 })

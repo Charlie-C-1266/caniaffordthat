@@ -1,15 +1,18 @@
 import { ResultCard } from './ResultCard'
 import { ResultChart } from './ResultChart'
 import { SalaryFlip } from './SalaryFlip'
-import { BreakdownBox } from './BreakdownBox'
-import { BreakdownRow } from './BreakdownRow'
-import { TotalRow } from './TotalRow'
+import { BreakdownBox } from '../BreakdownBox'
+import { BreakdownRow } from '../BreakdownRow'
+import { TotalRow } from '../TotalRow'
 import { ResultActions } from './ResultActions'
 import { TextLink } from '../TextLink'
 import { useCalculator } from '../../state/calculatorContext'
-import { fmt, num } from '../../lib/calculations'
+import { fmt, fmtPenceIfAny } from '../../lib/calculations'
 import { accentColorFor, resultAccents } from '../../lib/mode'
+import { currentPayOf } from '../../lib/reverse'
+import { payProfileOf } from '../../lib/payProfile'
 import { financeRowLabel } from '../../lib/vehicle'
+import { displayItemName } from '../../lib/fields'
 import type { VehicleResult } from '../../lib/vehicle'
 
 interface VehicleResultCardProps {
@@ -23,13 +26,23 @@ interface VehicleResultCardProps {
  * tax), the shape of the deal itself (deposit, amount financed, any balloon,
  * total payable), and the caveats — including the depreciation-curve caveat
  * whenever the balloon is our estimate rather than a lender's quote.
+ *
+ * When nothing is borrowed — cash, or a finance method whose deposit /
+ * part-exchange covers the price — there's no agreement to show, so the deal
+ * box ends at what's due upfront instead (#350). Those figures keep their
+ * pence when there are any, so a few pence still owed never reads as £0 (#373).
  */
 export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardProps) {
   const { state } = useCalculator()
   const accent = accentColorFor(state.mode)
   const { eyebrow: eyebrowColor, chart: currentBarColor } = resultAccents(result.isAffordable, accent)
-  const carLabel = state.itemName || 'Vehicle'
-  const isCash = result.method === 'cash'
+  const carLabel = displayItemName(state.itemName, 'Vehicle')
+  // A finance method with nothing to borrow has no payment, term, APR or
+  // final payment to show, so it takes the cash layout (#350).
+  const nothingFinanced = result.method === 'cash' || result.principal === 0
+  // Pence only on the layout without an agreement: the finance figures keep
+  // whole pounds.
+  const money = nothingFinanced ? fmtPenceIfAny : fmt
 
   return (
     <ResultCard result={result} eyebrowColor={eyebrowColor}>
@@ -43,31 +56,44 @@ export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardPr
       />
 
       <BreakdownBox heading="Monthly costs">
-        {!isCash && <BreakdownRow label={financeRowLabel(result.method).toUpperCase()} value={fmt(result.financeMonthly)} />}
-        <BreakdownRow label="FUEL" value={fmt(result.running.fuel)} />
-        <BreakdownRow label="MAINTENANCE" value={fmt(result.running.maintenance)} />
-        <BreakdownRow label="INSURANCE" value={fmt(result.running.insurance)} />
-        <BreakdownRow label="ROAD TAX" value={fmt(result.running.tax)} />
-        <TotalRow label="TOTAL / MONTH" value={fmt(result.totalMonthly)} />
-        {result.regularSaving > 0 && <BreakdownRow label="REGULAR SAVING" value={fmt(result.regularSaving)} />}
-        <BreakdownRow label="YOUR SPARE CASH" value={fmt(result.spareCash)} />
+        {!nothingFinanced && (
+          <BreakdownRow label={financeRowLabel(result.method).toUpperCase()} value={fmt(result.financeMonthly)} kind="figure" />
+        )}
+        <BreakdownRow label="FUEL" value={fmt(result.running.fuel)} kind="figure" />
+        <BreakdownRow label="MAINTENANCE" value={fmt(result.running.maintenance)} kind="figure" />
+        <BreakdownRow label="INSURANCE" value={fmt(result.running.insurance)} kind="figure" />
+        <BreakdownRow label="ROAD TAX" value={fmt(result.running.tax)} kind="figure" />
+        <TotalRow label="TOTAL / MONTH" value={fmt(result.totalMonthly)} kind="figure" />
+        {result.regularSaving > 0 && <BreakdownRow label="REGULAR SAVING" value={fmt(result.regularSaving)} kind="figure" />}
+        <BreakdownRow label="YOUR SPARE CASH" value={fmt(result.spareCash)} kind="figure" />
       </BreakdownBox>
 
       <BreakdownBox heading="The deal">
-        <BreakdownRow label="CAR" value={`${carLabel} — ${fmt(result.price)}`} />
-        <BreakdownRow label="DEPOSIT / PART-EX" value={fmt(result.deposit)} />
-        {isCash ? (
-          <TotalRow label="DUE UPFRONT" value={fmt(result.upfront)} />
+        <BreakdownRow label="CAR" value={`${carLabel} — ${money(result.price)}`} kind="text" />
+        <BreakdownRow label="DEPOSIT / PART-EX" value={money(result.deposit)} kind="figure" />
+        {nothingFinanced ? (
+          // `principal` is what's left after the deposit / part-exchange: the
+          // cash handed over on the day, and £0 for a covered finance deal
+          // (whose `upfront` is the deposit itself, already shown above).
+          <TotalRow label="DUE UPFRONT" value={money(result.principal)} kind="figure" />
         ) : (
           <>
-            <BreakdownRow label="AMOUNT FINANCED" value={fmt(result.principal)} />
-            <BreakdownRow label="TERM" value={`${result.termMonths} months`} />
-            <BreakdownRow label="APR" value={`${result.aprPct}%`} />
+            <BreakdownRow label="AMOUNT FINANCED" value={fmt(result.principal)} kind="figure" />
+            <BreakdownRow label="TERM" value={`${result.termMonths} months`} kind="figure" />
+            <BreakdownRow label="APR" value={`${result.aprPct}%`} kind="figure" />
             {result.balloon !== null && (
-              <BreakdownRow label={result.balloonIsEstimate ? 'FINAL PAYMENT (EST.)' : 'FINAL PAYMENT'} value={fmt(result.balloon)} />
+              <BreakdownRow
+                label={result.balloonIsEstimate ? 'FINAL PAYMENT (EST.)' : 'FINAL PAYMENT'}
+                value={fmt(result.balloon)}
+                kind="figure"
+              />
             )}
-            <BreakdownRow label="TOTAL INTEREST" value={fmt(result.interestPaid)} />
-            <TotalRow label={result.method === 'pcp' ? 'TOTAL IF YOU KEEP IT' : 'TOTAL PAYABLE'} value={fmt(result.totalPayable)} />
+            <BreakdownRow label="TOTAL INTEREST" value={fmt(result.interestPaid)} kind="figure" />
+            <TotalRow
+              label={result.method === 'pcp' ? 'TOTAL IF YOU KEEP IT' : 'TOTAL PAYABLE'}
+              value={fmt(result.totalPayable)}
+              kind="figure"
+            />
           </>
         )}
       </BreakdownBox>
@@ -93,7 +119,8 @@ export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardPr
 
       <SalaryFlip
         requiredTakeHomeMonthly={result.requiredTakeHomeMonthly}
-        currentTakeHomeMonthly={num(state.takeHome)}
+        current={currentPayOf(state)}
+        profile={payProfileOf(state)}
         accentColor={eyebrowColor}
       />
 

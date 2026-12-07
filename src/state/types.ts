@@ -5,6 +5,19 @@ export type RateMode = 'percent' | 'amount'
 /** How take-home pay is entered on the Budget step: typed directly, or worked out from an annual gross salary via the tax engine. */
 export type TakeHomeMode = 'takehome' | 'salary'
 /**
+ * An undergraduate student loan repayment plan. Which one applies depends on
+ * where and when the borrower applied for funding, not where they now live or
+ * pay tax, so a Plan 4 borrower on rest-of-UK tax bands is an ordinary case.
+ */
+export type StudentLoanPlan = 'plan1' | 'plan2' | 'plan4' | 'plan5'
+/**
+ * How a workplace pension contribution comes out of pay. `sacrifice` lowers
+ * the salary itself, before tax, NI and student loans. `netpay` comes off
+ * before income tax but after NI. `ras` (relief at source) comes off after
+ * tax and NI, and the provider adds basic-rate relief on top.
+ */
+export type PensionArrangement = 'sacrifice' | 'netpay' | 'ras'
+/**
  * Vehicle flow: how the car is being paid for. `cash` buys it outright,
  * `pcp` / `hp` are dealer finance (PCP with a balloon, HP without), and
  * `loan` is an unsecured personal/bank loan.
@@ -41,6 +54,21 @@ export interface CalculatorState {
   takeHomeMode: TakeHomeMode
   /** Salary mode only: annual gross salary the user typed, from which `takeHome` is computed. */
   grossSalary: string
+  // --- Pay profile: what comes off a salary besides income tax and NI ---
+  // Salary mode works take-home out under these; the "what salary would this
+  // take?" panel uses them in both modes (see lib/payProfile.ts).
+  /** The undergraduate student loan plan being repaid, or `'none'`. */
+  studentPlan: StudentLoanPlan | 'none'
+  /** True when repaying a Postgraduate Loan, on top of any plan. */
+  postgradLoan: boolean
+  /** How a workplace pension is paid, or `'none'`. No arrangement is ever assumed: a wrong one would give a wrong take-home. */
+  pensionArrangement: PensionArrangement | 'none'
+  /** Whether the pension is a percentage of salary or a fixed monthly amount. */
+  pensionMode: RateMode
+  /** `pensionMode === 'percent'`: the scheme's rate, as a percentage of the whole salary. Slider-bound, so a number. */
+  pensionPercent: number
+  /** `pensionMode === 'amount'`: what leaves the payslip each month. Input-bound string (see note above). */
+  pensionMonthlyAmount: string
   housing: string
   utilities: string
   groceries: string

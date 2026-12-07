@@ -1,12 +1,17 @@
 # The salary engine's monotonicity precondition
 
-`grossFromNet` in `src/lib/salary.ts` inverts take-home back to gross by bisection.
-That is only correct while `netFromGross` is **monotonically increasing**. Today it
-is, so the code is sound as written — but the student loan and pension deductions
-we have designed will break the assumption for one combination of inputs.
+`grossFromNet` in `src/lib/salary.ts` turns take-home back into gross. It used to
+bisect over the whole range, which is only correct while `netFromGross` is
+**monotonically increasing**. With no deductions it is. The engine also models
+student loans and workplace pensions (`src/lib/deductions.ts`), and one combination
+of them breaks that. The Budget step's "About your pay" section asks for student
+loans, salary sacrifice and net pay, none of which can; it doesn't offer relief at
+source, the one that can, yet.
 
-This note exists so that whoever adds those deductions changes the inversion at the
-same time, rather than discovering the problem from a wrong answer.
+The inversion no longer depends on it: see
+[What the code does about it](#what-the-code-does-about-it). This note records why
+the curve can turn over, how the code copes, and what is still needed before a
+deduction that turns it over can ship.
 
 ## The combination that breaks it
 
@@ -56,21 +61,87 @@ This matters twice over:
   more. Where the taper commentary could read as "a raise made me poorer", the copy
   has to say _this month_ or _on your payslip_ explicitly.
 
-## What to do about it
+## What the code does about it
 
-Prefer **bracket, then bisect**. We want the lowest gross that reaches the target,
-so scan forward coarsely until the function crosses it, then bisect inside that
-bracket alone. Within a single crossing the function is well behaved, and the answer
-is the one a person would recognise. The cost is one cheap forward scan.
+**Bracket, then bisect.** Take-home is a straight line between the points where some
+base crosses a threshold: where tax starts, each income-tax band edge, the taper's
+start and end, each NI band edge, and each student loan threshold. A pension moves
+those points. Salary sacrifice and net pay lower the base income tax is charged on,
+and salary sacrifice also lowers the base NI and student loans use. Each base is a
+straight line in gross (`LinearBase` in `deductions.ts`), so a threshold maps back to
+a gross salary exactly: divided by `1 - p` for a percentage, shifted by a fixed
+amount. `slopeChangesOf` lists every such point in gross terms, plus where a fixed
+contribution stops growing. `salariesForTakeHome` walks each stretch between them and
+bisects inside any stretch whose two ends sit either side of the target. A stretch
+can cross the target at most once, so this finds every salary that gives a
+take-home, lowest first. `grossFromNet` returns the lowest, which is the answer a
+person would recognise: every salary below it takes home less. (Take-home is floored
+at £0 for a pension bigger than the payslip, which bends a stretch but never turns
+it back, so the bisection still holds.)
 
-Capping the pension percentage below 28.75% is less code but forbids a legitimate
-input — and a notable one, since contributing 30% or more precisely to duck below
-£100,000 is exactly the behaviour the result card is meant to surface. Treat it as
-the fallback, not the plan.
+A new deduction must add its own thresholds to `slopeChangesOf`, or a crossing
+between two of them could be missed. `salary.test.ts` checks the search against a £5
+scan on two made-up tables that turn over and on five pay profiles, including the
+reference profile and fixed monthly pensions with both loans. It also checks the
+answer is the first salary to reach each take-home, across the whole range, for
+relief at source at 30%, 40% and 50% with both loans.
 
-Whichever is chosen, add a test asserting first-crossing correctness across the full
-domain with the taper band, both loans and a high relief-at-source rate all active at
-once. That combination is the whole hazard; nothing narrower would catch it.
+**The flip panel** (`salaryFlip` in `src/lib/reverse.ts`, drawn by
+`src/components/result/SalaryFlip.tsx`) follows three rules:
+
+- A salary typed in salary mode is used as typed, never worked back out of the
+  take-home it produces.
+- "Already enough" compares take-home, not salaries. Where the curve turns over, the
+  lowest salary that reaches a target can sit below the user's own salary while
+  their take-home still falls short of it.
+- In take-home mode, when more than one salary gives the take-home entered, the panel
+  shows no salary estimate and no pay-rise figure. It still says whether the plan
+  fits, gives the gap in take-home, and suggests entering a salary instead.
+
+A pay rise is measured to the next salary above the user's that reaches the target,
+and the amount to spare down to the last one below it, where take-home would drop
+under the target. While take-home rises with gross, both come to the required salary
+minus the current one, as before.
+
+**Payslip notes.** Where take-home stops rising, the panel explains what that does to
+the figures. Every note says "on your payslip", so none of them can suggest anyone
+ends the year worse off for earning more:
+
+- **A stretch where pay takes home no more than its start.** `takeHomePlateauBelow`
+  finds the last peak below the salary needed and where take-home climbs back to it.
+  The panel then says pay between those two takes home no more than the peak does, so
+  the first salary past that stretch to take home enough is the salary needed. This is
+  the "salary needed jumps" case: just above the peak's take-home, the salary needed
+  leaps from the peak to the far side of the dip.
+- **A lower salary that reaches the target while the user's does not.** In salary
+  mode, the lowest salary that takes home enough can sit below the user's own while
+  their take-home falls short. The panel names both that salary and the next one above
+  theirs.
+- **The taper note.** It quotes "every extra £1 of take-home needs about £X of salary"
+  only while at least 10p of an extra £1 is kept (`MIN_KEPT_TO_QUOTE`). Below that, the
+  figure balloons (£33.33 at 3p, £166.67 at 0.6p), so the note says less than 10p is
+  kept instead.
+
+**A take-home no salary reaches.** At relief at source above about 47.5% with both
+loans, each extra £1 above £125,140 costs more than £1 on the payslip (45% tax, 2% NI,
+15% in loans, 40p of pension), so take-home has a ceiling: £17,067.40, reached at
+£100,000, at 50%. A plan needing more has no salary at all. `salariesForTakeHome`
+returns an empty list; `grossFromNet` returns the finite ceiling its search stopped
+at, which must never reach the screen as a salary.
+
+**Still to do before the site offers relief at source.**
+
+- The salary methodology page must explain, with live figures, why payslip take-home
+  can fall as salary rises while the year's position still rises. The site publishes
+  its working before its figures.
+- The flip panel must name the relief-at-source pension in the stretch note, and add
+  that, over the whole year, once higher-rate relief is claimed back, earning more
+  still leaves you better off. (It already works under the pay profile.)
+- The flip panel must say plainly when no salary reaches a take-home, rather than
+  show a salary.
+
+The monotonicity sweep in `salary.test.ts` stays as the tripwire: it fails if a
+shipped table turns over, and its message points here.
 
 ## Working
 

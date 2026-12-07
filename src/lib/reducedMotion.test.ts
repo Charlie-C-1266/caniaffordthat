@@ -44,10 +44,12 @@ describe('tokens.css reduced-motion support', () => {
     expect(reducedMotionMediaRules()[0].conditionText).toContain('prefers-reduced-motion: reduce')
   })
 
-  // The step reveal's slide-and-fade, and the goal carousel's sideways slide.
+  // The step reveal's slide-and-fade, the goal carousel's sideways slide, and
+  // its active dot stretching into a pill.
   const COLLAPSED_TOKENS = [
     { token: '--duration-reveal', normal: '2s' },
     { token: '--duration-carousel', normal: '0.5s' },
+    { token: '--duration-carousel-dot', normal: '0.3s' },
   ]
 
   it.each(COLLAPSED_TOKENS)('collapses $token to effectively instant on :root', ({ token }) => {

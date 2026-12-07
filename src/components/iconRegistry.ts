@@ -7,7 +7,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Fuel,
+  ExternalLink,
   Gem,
   HelpCircle,
   House,
@@ -41,16 +41,18 @@ export const ICONS = {
   'arrow-right': ArrowRight,
   'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,
+  // AboutYourPay's disclosure chevron.
   'chevron-down': ChevronDown,
   check: Check,
   'help-circle': HelpCircle,
   x: X,
-  // Vehicle flow: the four purchase-method cards and the running-costs step.
+  // Vehicle flow: the four purchase-method cards.
   banknote: Banknote,
   'key-round': KeyRound,
   'calendar-clock': CalendarClock,
   landmark: Landmark,
-  fuel: Fuel,
+  // TextLink's new-tab marker (#379).
+  'external-link': ExternalLink,
   // Theme toggle.
   sun: Sun,
   moon: Moon,

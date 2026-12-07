@@ -5,6 +5,7 @@ import { GoalCard } from './goalPicker/GoalCard'
 import { LandingPill } from './goalPicker/LandingPill'
 import { RoundButton } from './goalPicker/RoundButton'
 import { StartButton } from './goalPicker/StartButton'
+import { useCardReach } from './goalPicker/useCardReach'
 import { prefersReducedMotion } from '../../lib/motion'
 import { useCalculator } from '../../state/calculatorContext'
 import { GOALS, circularOffset, seedFromGoal, wrapIndex, type Goal } from '../../lib/goals'
@@ -33,6 +34,9 @@ export function GoalPickerStep({ index, panelRef, wrapperRef, scrollToIndex }: G
   // Auto-rotate until the user takes over (or hovers, or a goal is picked).
   const [engaged, setEngaged] = useState(false)
   const [hovered, setHovered] = useState(false)
+  // How many cards either side of centre fit wholly in the stage, and so may
+  // take keyboard focus (#386).
+  const [stageRef, reach] = useCardReach()
 
   // Track the previous focus so we can tell which card crossed the wrap seam
   // this step and let it teleport instead of flying across the stage.
@@ -136,6 +140,7 @@ export function GoalPickerStep({ index, panelRef, wrapperRef, scrollToIndex }: G
         </p>
 
         <div
+          ref={stageRef}
           data-testid="goal-carousel"
           style={{
             position: 'relative',
@@ -154,6 +159,11 @@ export function GoalPickerStep({ index, panelRef, wrapperRef, scrollToIndex }: G
           }}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
+          // Tabbing onto a card counts as taking over, as a click does. Left
+          // rotating, the carousel could carry the card that has focus out to
+          // the hidden far end, where it is out of the tab order and hidden
+          // from assistive tech (#386).
+          onFocus={() => setEngaged(true)}
         >
           <div style={{ position: 'absolute', left: '50%', top: 0, width: 0, height: '100%' }}>
             {GOALS.map((goal, i) => {
@@ -172,6 +182,7 @@ export function GoalPickerStep({ index, panelRef, wrapperRef, scrollToIndex }: G
                   // keeps multi-position dot clicks sliding (#156).
                   teleport={offset - prevOffset !== -jump}
                   focused={i === state.carouselIndex}
+                  reach={reach}
                   onFocus={() => goTo(i)}
                   onSelect={() => select(goal)}
                 />
@@ -186,7 +197,20 @@ export function GoalPickerStep({ index, panelRef, wrapperRef, scrollToIndex }: G
           <RoundButton icon="chevron-right" label="Next goal" onClick={() => step(1)} />
         </div>
 
-        <div style={{ display: 'flex', gap: 8, marginTop: 22 }}>
+        {/*
+         * Each dot's button is at least --target-size-min (24px) square, with
+         * the pill centred inside it, so the hit area is far bigger than the
+         * mark (#395). The pill used to be the button: 8×8px, or 22×8px when
+         * active, with edges 16px apart, under WCAG 2.2 SC 2.5.8 Target Size
+         * (Minimum) and too close for its spacing exception. Same pattern as
+         * ProgressRail (#286).
+         *
+         * Six 24px buttons can't fit the old 102px row, so the buttons sit
+         * edge to edge (gap 0) and the dots end up 24px apart rather than
+         * 16px. `marginTop` drops by the 8px the taller button adds above the
+         * pill, so the dots stay where they were vertically.
+         */}
+        <div style={{ display: 'flex', gap: 0, marginTop: 14 }}>
           {GOALS.map((goal, i) => {
             const active = i === state.carouselIndex
             return (
@@ -194,18 +218,35 @@ export function GoalPickerStep({ index, panelRef, wrapperRef, scrollToIndex }: G
                 key={goal.id}
                 type="button"
                 aria-label={`Go to ${goal.name}`}
+                // Tells a screen-reader user tabbing along the dots which goal
+                // is showing.
+                aria-current={active ? 'true' : undefined}
                 onClick={() => goTo(i)}
                 style={{
-                  width: active ? 22 : 8,
-                  height: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minWidth: 'var(--target-size-min)',
+                  minHeight: 'var(--target-size-min)',
                   padding: 0,
                   border: 'none',
-                  borderRadius: 99,
+                  background: 'transparent',
                   cursor: 'pointer',
-                  background: active ? 'var(--accent-save)' : 'var(--dot-inactive-bg)',
-                  transition: 'width 0.3s ease, background 0.3s ease',
                 }}
-              />
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    display: 'block',
+                    width: active ? 22 : 8,
+                    height: 8,
+                    borderRadius: 99,
+                    background: active ? 'var(--accent-save)' : 'var(--dot-inactive-bg)',
+                    // A token, so reduced motion collapses the stretch (tokens.css).
+                    transition: 'width var(--duration-carousel-dot) ease, background var(--duration-carousel-dot) ease',
+                  }}
+                />
+              </button>
             )
           })}
         </div>

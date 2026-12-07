@@ -115,6 +115,103 @@ test.describe('vehicle flow', () => {
     await expect(page.getByText('PCP PAYMENT')).toHaveCount(0)
   })
 
+  test('a cash car the deposit covers outright names no £0 payment (#353)', async ({ page }) => {
+    // The repro from #353, through the UI: a part-exchange worth more than the
+    // car. `deposit` is capped at the price, so there is nothing left upfront —
+    // which used to read "£0 upfront after your £10,000 deposit" and "Paying £0
+    // upfront is the cheapest way to buy".
+    await startVehicle(page, { price: '10000', deposit: '15000' })
+    await page.getByRole('button', { name: /^Cash/ }).click()
+
+    // The purchase step's own inline line.
+    await expect(page.getByText(/deposit \/ part-exchange covers the whole price/)).toBeVisible()
+    await expect(page.getByText(/That's .* on the day/)).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Running costs', exact: true }).click()
+    await page.getByLabel('Miles you drive / year').fill('0')
+    await vedInput(page).fill('0')
+
+    await budgetAndResult(page, '2500')
+
+    const body = await page.locator('body').innerText()
+    expect(body, 'no £0 upfront on the page').not.toContain('£0 upfront')
+    expect(body, 'no "Paying £0" note').not.toContain('Paying £0')
+    // Said the other way round, and the cushion warning kept.
+    await expect(page.getByText(/covers the whole price, so there's nothing left to pay upfront/)).toBeVisible()
+    await expect(page.getByText(/Your savings cover the car outright/)).toBeVisible()
+    await expect(page.getByText(/emergency cushion/)).toBeVisible()
+    // The running costs are still quoted and still drive the verdict.
+    await expect(page.getByRole('heading', { name: '£60/mo' })).toBeVisible()
+  })
+
+  test('a cash car with 40p left to pay shows the 40p, not £0 (#373)', async ({ page }) => {
+    // The repro link from #373: the deposit leaves 40p to pay, which whole-pound
+    // rounding printed as "£0 upfront" beside a deposit rounded up to £10,000.
+    await page.goto('/?goalId=car&vehicleMethod=cash&itemPrice=10000&savings=9999.60&takeHome=2500')
+    await page.getByRole('button', { name: 'Result', exact: true }).click()
+    await page.getByText('Copy result link').waitFor()
+
+    await expect(page.getByText(/^That's £0\.40 on the day after your £9,999\.60 deposit \/ part-exchange/)).toBeAttached()
+    await expect(page.getByText(/^£0\.40 upfront after your £9,999\.60 deposit \/ part-exchange, then/)).toBeVisible()
+    await expect(page.getByText('DUE UPFRONT').locator('xpath=following-sibling::span')).toHaveText('£0.40')
+    await expect(page.getByText('Paying £0.40 upfront is the cheapest way to buy', { exact: false })).toBeVisible()
+    const body = await page.locator('body').innerText()
+    expect(body, 'no £0 upfront on the page').not.toContain('£0 upfront')
+    expect(body, 'nothing says the deposit covers it').not.toContain('covers the whole price')
+  })
+
+  test('car finance the deposit covers names no £0 payment and shows no agreement (#350)', async ({ page }) => {
+    // A part-exchange worth more than the car, on hire purchase: nothing is
+    // borrowed, which used to read "£0/month on hire purchase over 36 months".
+    await startVehicle(page, { price: '10000', deposit: '15000' })
+    await page.getByRole('button', { name: /^Hire purchase/ }).click()
+
+    await page.getByRole('button', { name: 'Running costs', exact: true }).click()
+    await page.getByLabel('Miles you drive / year').fill('0')
+    await vedInput(page).fill('0')
+
+    await budgetAndResult(page, '2500')
+
+    await expect(
+      page.getByText(/^Your £10,000 deposit \/ part-exchange covers the whole price, so there's nothing to finance\./),
+    ).toBeVisible()
+    await expect(page.getByText('DUE UPFRONT').locator('xpath=following-sibling::span')).toHaveText('£0')
+    await expect(page.getByText('HIRE PURCHASE PAYMENT')).toHaveCount(0)
+    await expect(page.getByText('AMOUNT FINANCED')).toHaveCount(0)
+    // Not a bare "£0/month on": the running-costs step says "≈ £0/month on fuel" with mileage at 0.
+    expect(await page.locator('body').innerText(), 'no £0/month payment').not.toContain('£0/month on hire purchase')
+    // The running costs are still quoted and still drive the verdict.
+    await expect(page.getByRole('heading', { name: '£60/mo' })).toBeVisible()
+  })
+
+  /*
+   * #376. The car seeded `growth: 9.9`, which is between the APR slider's
+   * 0.5% steps, so a shared link snapped it to 10 and the monthly payment
+   * moved: £317 became £318 on a £20,000 PCP. Nothing is touched here but
+   * "Copy result link" and a reload, so the link has to reproduce the result
+   * it was copied from exactly.
+   */
+  test('a copied link reproduces the same headline payment on the car defaults (#376)', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await startVehicle(page, { price: '20000', deposit: '2000' })
+    // Straight through on the seeded defaults: PCP, estimated balloon, 48
+    // months, and the seeded APR, none of them touched.
+    await budgetAndResult(page, '2500')
+
+    const headline = await page.getByRole('heading', { level: 2 }).filter({ hasText: '/mo' }).first().innerText()
+    const apr = await page.getByText('APR', { exact: true }).locator('xpath=following-sibling::span').innerText()
+
+    await page.getByRole('button', { name: 'Copy result link' }).click()
+    await expect(page.getByRole('status')).toHaveText('Link copied')
+    const link = await page.evaluate(() => navigator.clipboard.readText())
+
+    await page.goto(link)
+    await page.getByText('Copy result link').waitFor()
+
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: '/mo' }).first()).toHaveText(headline)
+    await expect(page.getByText('APR', { exact: true }).locator('xpath=following-sibling::span')).toHaveText(apr)
+  })
+
   test('Budget relabels Transport for the vehicle goal so it reads as additive, not double-counted', async ({ page }) => {
     await startVehicle(page, { price: '22000', deposit: '2000' })
     await page.getByRole('button', { name: 'Running costs', exact: true }).click()
