@@ -88,6 +88,25 @@ const isBidiControl = (code: number) =>
   code === 0x061c || code === 0x200e || code === 0x200f || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)
 
 /**
+ * What to print where the goal's title is shown: the name the user gave, or
+ * the goal's own name when they gave nothing worth showing.
+ *
+ * The trim is the point (#420). `state.itemName || fallback` let a name of
+ * only spaces through, because `"   "` is truthy, so the result card's
+ * GOAL/CAR row rendered as `"    — £1,000"` — a row that looks empty. Typing
+ * spaces does it, and so does a shared link (`?itemName=%20%20%20`), since
+ * `sanitiseItemName` strips control characters but deliberately leaves
+ * ordinary whitespace alone so the field stays usable while being typed in.
+ *
+ * Trimming here rather than in the field or on hydration keeps "what is
+ * stored" and "what is displayed" separate: someone typing `" Dining table"`
+ * still sees their leading space in the input.
+ */
+export function displayItemName(itemName: string, fallback: string): string {
+  return itemName.trim() || fallback
+}
+
+/**
  * Normalises a goal title from an untrusted source. The name is rendered as
  * React text, so there's no injection to escape here — this is about length
  * and legibility: strip control characters (C0, DEL and C1, which can't be

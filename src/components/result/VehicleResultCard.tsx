@@ -12,6 +12,7 @@ import { accentColorFor, resultAccents } from '../../lib/mode'
 import { currentPayOf } from '../../lib/reverse'
 import { payProfileOf } from '../../lib/payProfile'
 import { financeRowLabel } from '../../lib/vehicle'
+import { displayItemName } from '../../lib/fields'
 import type { VehicleResult } from '../../lib/vehicle'
 
 interface VehicleResultCardProps {
@@ -35,7 +36,7 @@ export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardPr
   const { state } = useCalculator()
   const accent = accentColorFor(state.mode)
   const { eyebrow: eyebrowColor, chart: currentBarColor } = resultAccents(result.isAffordable, accent)
-  const carLabel = state.itemName || 'Vehicle'
+  const carLabel = displayItemName(state.itemName, 'Vehicle')
   // A finance method with nothing to borrow has no payment, term, APR or
   // final payment to show, so it takes the cash layout (#350).
   const nothingFinanced = result.method === 'cash' || result.principal === 0

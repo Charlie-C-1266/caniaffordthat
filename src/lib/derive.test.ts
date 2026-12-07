@@ -1001,6 +1001,38 @@ describe('deriveResult — the breakdown rows', () => {
     )
     expect(deriveResult(makeState({ goalId: null, itemName: '', itemPrice: '10000', takeHome }))?.goalRowValue).toBe('Your goal — £10,000')
   })
+
+  // #420: a name of only spaces is truthy, so it used to win over the
+  // fallback and the row rendered as "    — £1,000", looking blank.
+  it.each([
+    [' ', 'one space'],
+    ['   ', 'several spaces'],
+    ['\t', 'a tab'],
+    ['\n', 'a newline'],
+  ])('falls back to the goal name for a name of only whitespace (%s)', (itemName) => {
+    const result = deriveResult(makeState({ goalId: 'big', itemName, itemPrice: '1000', takeHome }))
+    expect(result?.goalRowValue).toBe('Big purchase — £1,000')
+  })
+
+  it('shows a padded name without its padding', () => {
+    const result = deriveResult(makeState({ goalId: 'big', itemName: '  Sofa  ', itemPrice: '1000', takeHome }))
+    expect(result?.goalRowValue).toBe('Sofa — £1,000')
+  })
+
+  it('leaves a long name as it is, padding aside', () => {
+    const long = 'Dining table and six matching upholstered chairs'
+    expect(deriveResult(makeState({ goalId: 'big', itemName: long, itemPrice: '1000', takeHome }))?.goalRowValue).toBe(`${long} — £1,000`)
+    expect(deriveResult(makeState({ goalId: 'big', itemName: ` ${long} `, itemPrice: '1000', takeHome }))?.goalRowValue).toBe(
+      `${long} — £1,000`,
+    )
+  })
+
+  it('falls back through a whitespace-only name from a shared link too', () => {
+    // The repro: /?goalId=big&itemName=%20%20%20&itemPrice=1000&takeHome=2000
+    const state = hydrateStateFromUrl('?goalId=big&itemName=%20%20%20&itemPrice=1000&takeHome=2000')
+    expect(state.itemName).toBe('   ')
+    expect(deriveResult(state)?.goalRowValue).toBe('Big purchase — £1,000')
+  })
 })
 
 /** A duration plan saving nothing each month, so the target is never reached. */
