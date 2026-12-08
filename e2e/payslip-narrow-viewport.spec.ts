@@ -103,8 +103,8 @@ function expectRowsFit({ box, rows }: { box: Rect; rows: MeasuredRow[] }, expect
     expect(value.x + value.width, `${name}: value ends inside the box`).toBeLessThanOrEqual(box.x + box.width + 0.5)
 
     // A free-text value with too little room beside its label drops onto a
-    // line of its own under it (#355) — SalaryFlip's "YOU CAN COVER IT" on a
-    // phone. Then it can't touch the label sideways; the label must still
+    // line of its own under it (#355) — as a long label on a
+    // phone would leave it. Then it can't touch the label sideways; the label must still
     // fit the box. A figure never drops.
     const dropped = value.y >= label.y + label.height - 0.5
     if (dropped) {
@@ -192,11 +192,11 @@ for (const width of [320, 360, 1280]) {
 
       // Every breakdown box on the page, the payslip included: nothing
       // anywhere may put a value outside its box. GOAL, SPARE CASH, MONTHLY
-      // SAVING, ALREADY SAVED and the total; the salary flip's take-home and
-      // salary needed, the user's salary and its total; and the payslip.
+      // SAVING, ALREADY SAVED and the total; and the payslip. (This plan
+      // fits, so there is no "Close the gap" panel; close-the-gap.spec.ts
+      // measures that one.)
       const expected = [
         ['Plan breakdown', 5],
-        ['Salary breakdown', 4],
         ['Each month', 7],
       ] as const
       const measurements = await Promise.all(expected.map(([name]) => measure(breakdownBox(page, name))))

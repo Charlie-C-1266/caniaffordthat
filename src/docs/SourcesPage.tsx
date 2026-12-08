@@ -26,7 +26,7 @@ const METHODOLOGY_PAGES = [
     label: 'How the required-salary calculator works',
     href: '/methodology/salary/',
     blurb:
-      'The gross↔take-home engine behind "what salary would I need?" and salary mode: income-tax and National Insurance bands, student loan and pension deductions, the £100k allowance taper, and the UK median comparison.',
+      'The gross↔take-home engine behind the "or earn it" pay rise on the "Close the gap" panel, and salary mode: income-tax and National Insurance bands, student loan and pension deductions, the £100k allowance taper, and the UK median comparison.',
   },
 ]
 

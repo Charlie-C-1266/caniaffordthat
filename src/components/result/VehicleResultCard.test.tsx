@@ -6,6 +6,7 @@ import { VehicleResultCard } from './VehicleResultCard'
 import { budgetBreakdown } from '../../lib/budgetSplit'
 import { DEFAULT_STATE } from '../../state/defaults'
 import type { VehicleResult } from '../../lib/vehicle'
+import type { SpareCashGap } from '../../lib/gap'
 import type { CalculatorState } from '../../state/types'
 
 // vehicle.ts's maths is well covered; what isn't is this card's own assembly —
@@ -46,6 +47,7 @@ function financedResult(overrides: Partial<VehicleResult> = {}): VehicleResult {
     projection: null,
     budget: budgetBreakdown(DEFAULT_STATE, 485),
     requiredTakeHomeMonthly: 2400,
+    gap: null,
     notes: [],
     ...overrides,
   }
@@ -257,7 +259,7 @@ describe('VehicleResultCard', () => {
       renderCard(financedResult({ notes: [] }))
 
       // The block itself, not just its lines: an empty wrapper would still
-      // leave its bottom margin as a stray gap above the salary panel.
+      // leave its bottom margin as a stray gap above what follows it.
       expect(screen.queryByTestId('vehicle-caveats')).toBeNull()
     })
   })
@@ -285,6 +287,28 @@ describe('VehicleResultCard', () => {
   it('shows a padded car name without its padding', () => {
     renderCard(financedResult(), { itemName: '  Volkswagen Golf  ' })
     expect(rowValue('CAR')).toBe('Volkswagen Golf — £18,000')
+  })
+
+  describe('the "Close the gap" panel (#443)', () => {
+    it('is absent for a car that fits', () => {
+      renderCard(financedResult())
+      expect(screen.queryByTestId('close-the-gap')).toBeNull()
+    })
+
+    it("shows the car's gap, measured against its total monthly cost", () => {
+      const gap: SpareCashGap = {
+        monthly: 85,
+        yardstick: { kind: 'plan', monthly: 485 },
+        overCommitted: 0,
+        essentials: 1500,
+        regularSaving: 0,
+        requiredTakeHomeMonthly: 1985,
+      }
+      renderCard(financedResult({ isAffordable: false, spareCash: 400, requiredTakeHomeMonthly: 1985, gap }), { takeHome: '1900' })
+
+      expect(screen.getByTestId('close-the-gap-headline').textContent).toBe('£85/month more spare cash would do it.')
+      expect(screen.getByText("That's the extra it takes to cover the £485/month your plan needs.")).toBeTruthy()
+    })
   })
 
   it('passes the verdict through to the banner', () => {

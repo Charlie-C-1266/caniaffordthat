@@ -103,15 +103,16 @@ const QUALIFYING = (() => {
 
 const pctOf = (rate: number) => `${Math.round(rate * 100)}%`
 
-/** The public "show your working" page for the reverse "what salary would I need?" mode. */
+/** The public "show your working" page for the salary engine: the "or earn it" pay rise on the result's "Close the gap" panel, and salary mode. */
 export function SalaryMethodologyPage() {
   return (
-    <DocPage title="How the “what salary would I need?” flip works">
+    <DocPage title="How we work out the salary a plan needs">
       <P>
-        Every result has a “flip it” panel that turns the question around: instead of “at your income, can you afford it?”, it answers “for
-        this, what would you need to earn?”. This page is the full working behind that number — how a plan becomes a take-home target, and
-        how we turn that take-home back into a gross salary. The figures below are read live from the same code the calculator runs, so they
-        can't drift from what you see.
+        When a plan doesn't fit, the result shows a “Close the gap” panel. It leads with how much more <Strong>spare cash</Strong> a month
+        would make the plan fit, then gives two ways to find it: <Strong>free it up</Strong>, by spending less or putting less away
+        elsewhere, or <Strong>earn it</Strong>, as a pay rise. This page is the full working behind that pay rise: how a plan becomes a
+        take-home target, and how we turn that take-home back into a gross salary. The same engine turns a salary you type on the Budget
+        step into take-home. The figures below are read live from the same code the calculator runs, so they can't drift from what you see.
       </P>
       <P>
         It's an estimate for illustration, not financial advice or a tax calculation for your own return. It assumes a single{' '}
@@ -132,7 +133,12 @@ export function SalaryMethodologyPage() {
           committed plus enough spare cash to cover the commitment:
         </P>
         <Formula label="the take-home a plan needs">{`required take-home = essentials + regular saving + required spare cash`}</Formula>
-        <P>Exactly what “required spare cash” means depends on how the plan is judged:</P>
+        <P>
+          The gap the panel leads with is that take-home less the take-home you have, which is the required spare cash less your spare cash
+          now. Where your outgoings already come to more than your take-home, it also includes getting your spare cash back up to £0. The
+          panel only appears when there is a gap: a plan that already fits has nothing to close. Exactly what “required spare cash” means
+          depends on how the plan is judged, and the panel says which:
+        </P>
         <DataTable
           label="What each plan type's salary has to cover"
           head={['Plan type', 'What the salary has to cover']}
@@ -151,7 +157,7 @@ export function SalaryMethodologyPage() {
             ],
             [
               'Saving a fixed amount each month',
-              "The amount you chose has to fit your spare cash, so — as with saving to a date — the required spare cash is that amount. If it would take longer than the 5-year cash-savings horizon to reach the goal, no salary shortens that, so the flip panel doesn't appear. Nor does it for an emergency fund saved a fixed amount at a time, which is judged on how long it takes alone.",
+              "The amount you chose has to fit your spare cash, so — as with saving to a date — the required spare cash is that amount. If it would take longer than the 5-year cash-savings horizon to reach the goal, more spare cash doesn't shorten that, so the panel doesn't appear. Nor does it for an emergency fund saved a fixed amount at a time, which is judged on how long it takes alone.",
             ],
           ]}
         />
@@ -313,7 +319,9 @@ export function SalaryMethodologyPage() {
         <P>
           That's how the panel gets its figure. To afford a plan needing <Strong>{fmt(REVERSE.takeHomeMonthly)}/month</Strong> take-home (
           {fmt(REVERSE.annual)} a year), you'd need a salary of about <Strong>{fmt(roundSalary(REVERSE.gross))}</Strong> — and the panel
-          compares that to the salary behind the take-home <em>you</em> entered, to show the gap as a pay rise.
+          compares that to your salary — the one you typed, or roughly the one behind the take-home you entered — to give the “or earn it”
+          pay rise. Both salaries are rounded to the nearest £100 before they're subtracted (or yours is kept to the pound if you typed it),
+          so a rise the rounding swallows reads “under £100” rather than £0.
         </P>
       </Section>
 

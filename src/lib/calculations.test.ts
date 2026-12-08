@@ -16,6 +16,7 @@ import {
   formatMonthYearDraft,
   goalMonthsCeiling,
   LATEST_GOAL_YEAR,
+  shortfallOf,
 } from './calculations'
 
 describe('num', () => {
@@ -480,6 +481,37 @@ describe('monthsToSave reaches a target to the penny (#390)', () => {
       const months = monthsToSave(target, contribution, growth)
       expect(fitsWithin(target, balanceAfter(months, contribution, growth))).toBe(true)
       expect(fitsWithin(target, balanceAfter(months - 1, contribution, growth))).toBe(false)
+    }
+  })
+})
+
+describe('shortfallOf (#443)', () => {
+  it('is how far an amount overshoots a limit, to the penny', () => {
+    expect(shortfallOf(1150, 1000)).toBe(150)
+    expect(shortfallOf(1000.01, 1000)).toBe(0.01)
+    expect(shortfallOf(149.496, 0)).toBe(149.5)
+  })
+
+  it('is 0 when the amount fits, exactly or with room', () => {
+    expect(shortfallOf(1000, 1000)).toBe(0)
+    expect(shortfallOf(500, 1000)).toBe(0)
+    // Under half a penny over is no shortfall, as it is no misfit.
+    expect(shortfallOf(1000.004, 1000)).toBe(0)
+  })
+
+  it('is above zero exactly when fitsWithin is false', () => {
+    // Pence sums that floating point leaves a hair either side of exact.
+    const cases: [number, number][] = [
+      [0.1 + 0.2, 0.3],
+      [900.07 + 600.005, 1500.07],
+      [600.005, 600],
+      [1500.075, 1500.07],
+      [2900 + 67.87, 3200],
+      [3345.6033, 3345.6],
+      [3345.605, 3345.6],
+    ]
+    for (const [amount, limit] of cases) {
+      expect(shortfallOf(amount, limit) > 0, `${amount} against ${limit}`).toBe(!fitsWithin(amount, limit))
     }
   })
 })

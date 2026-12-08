@@ -95,9 +95,10 @@ for (const width of PHONE_WIDTHS) {
 }
 
 test.describe('new-tab icons on the result card', () => {
-  test('the "how this is worked out" icon stays on its line at 320px', async ({ page }) => {
+  test('the "how the pay rise is worked out" icon stays on its line at 320px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 })
-    await goToPlan(page)
+    // A plan judged "No", so the "Close the gap" panel and its link show (#443).
+    await goToPlan(page, { itemPrice: '50000', takeHome: '1000' })
     await goToResult(page)
 
     await expectIconsOnTheirTextLine(page, 1)

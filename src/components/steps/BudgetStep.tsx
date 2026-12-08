@@ -94,7 +94,7 @@ export function BudgetStep({ index, panelRef, wrapperRef, scrollToIndex }: Budge
   }
 
   // In take-home mode the figure typed is already net of these, so it stays
-  // as typed; they only feed the "what salary would this take?" panel.
+  // as typed; they only feed the pay rise on the "Close the gap" panel.
   const handleProfileChange = (patch: Partial<PayProfileState>) => {
     const resync = salaryMode && num(state.grossSalary) > 0
     setFields(resync ? { ...patch, takeHome: takeHomeFor(state.grossSalary, payProfileOf({ ...state, ...patch })) } : patch)

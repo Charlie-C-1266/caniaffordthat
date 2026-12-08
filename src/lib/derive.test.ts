@@ -894,7 +894,7 @@ describe('deriveResult', () => {
     })
   })
 
-  describe('requiredTakeHomeMonthly (reverse "what salary?" mode)', () => {
+  describe('requiredTakeHomeMonthly (the take-home behind the gap and its pay rise)', () => {
     it('for a fixed commitment (finance) is essentials plus the monthly payment', () => {
       // £1,200 over 12 months at 0% -> £100/mo payment; £500 essentials.
       const result = deriveResult(makeState({ mode: 'monthly', itemPrice: '1200', takeHome: '2000', housing: '500', term: 12, growth: 0 }))
@@ -912,7 +912,7 @@ describe('deriveResult', () => {
     })
 
     describe('for a fixed-amount save (#392)', () => {
-      it('is outgoings plus the amount, so a plan judged "No" gets a flip', () => {
+      it('is outgoings plus the amount, so a plan judged "No" has a gap to close', () => {
         const result = deriveResult(fixedAmountNo())!
         expect(result.isAffordable).toBe(false)
         expect(result.requiredTakeHomeMonthly).toBe(1500)
@@ -967,14 +967,14 @@ describe('deriveResult', () => {
         expect(tooLong.requiredTakeHomeMonthly).toBeNull()
       })
 
-      it('is the same in salary mode, which the flip reverses to a gross salary', () => {
+      it('is the same in salary mode, which the pay rise reverses to a gross salary', () => {
         const result = deriveResult(fixedAmountNo({ takeHomeMode: 'salary', grossSalary: '15000', takeHome: '1000' }))!
         expect(result.requiredTakeHomeMonthly).toBe(1500)
       })
 
       it("is null for the emergency fund's fixed amount, whose verdict reads only the timeline", () => {
         const result = deriveResult(emergency({ saveFlavor: 'duration', rateMode: 'amount', monthlyAmount: '5000' }))!
-        // £5,000/month against £1,500 spare cash, yet still "Yes": no flip to show.
+        // £5,000/month against £1,500 spare cash, yet still "Yes" (#403): no gap to show.
         expect(result.fits).toBe(false)
         expect(result.isAffordable).toBe(true)
         expect(result.requiredTakeHomeMonthly).toBeNull()
@@ -1649,5 +1649,190 @@ describe('deriveResult — saving plans at the 600-month and 5-year limits', () 
         expect(copy).not.toMatch(/NaN|Infinity|£-|-£/)
       }
     })
+  })
+})
+
+// #443: the "Close the gap" panel leads with the extra spare cash a month a
+// "No" needs. It is the verdict's own comparison read the other way round, so
+// these pin that the two can never disagree, at the boundaries included.
+
+/** The issue's repro: a £4,500 watch on £3,200 take-home, £2,150 out and £750 already saved each month, at 100% of spare cash and 4%. */
+const tudorWatch = (overrides: Partial<CalculatorState> = {}) =>
+  makeState({
+    goalId: 'luxury',
+    mode: 'save',
+    saveFlavor: 'duration',
+    itemName: 'Tudor Watch',
+    itemPrice: '4500',
+    takeHome: '3200',
+    housing: '2150',
+    savingsMonthly: '750',
+    rateMode: 'percent',
+    rate: 100,
+    growth: 4,
+    ...overrides,
+  })
+
+/** £6,000 at 50% with nothing spare beyond £60 a month: it needs £200 spare cash to finish in 60 months. */
+const slowShare = (overrides: Partial<CalculatorState> = {}) =>
+  makeState({ goalId: 'holiday', itemPrice: '6000', takeHome: '2000', housing: '1940', rate: 50, growth: 0, ...overrides })
+
+describe('deriveResult — the gap to close (#443)', () => {
+  describe('the Tudor Watch repro', () => {
+    it('has no gap, so no panel, and its verdict and headline are as before', () => {
+      const result = deriveResult(tudorWatch())!
+      expect(result.gap).toBeNull()
+      expect(result.isAffordable).toBe(true)
+      expect(result.verdictText).toBe("Yes — it's within reach.")
+      expect(result.months).toBe(15)
+      expect(result.headline).toMatch(/^15 months — /)
+      expect(result.spareCash).toBe(300)
+      expect(result.contribution).toBe(300)
+    })
+  })
+
+  describe('a share-of-spare-cash plan', () => {
+    it('that cannot finish within 60 months has a gap of the spare cash needed less spare cash now, to the penny', () => {
+      const result = deriveResult(slowShare())!
+      expect(result.isAffordable).toBe(false)
+      expect(result.months).toBeGreaterThan(60)
+      // £200 spare cash needed, £60 there now.
+      expect(result.gap?.monthly).toBe(140)
+      expect(result.gap?.monthly).toBe(Math.round((result.requiredTakeHomeMonthly! - 2000) * 100) / 100)
+      expect(result.gap?.yardstick).toEqual({ kind: 'withinCap', ratePct: 50, capMonths: 60 })
+    })
+
+    it('keeps the pennies of a gap that is not a whole number of pounds', () => {
+      // At 4% the spare cash needed is the annuity figure rounded up to a penny.
+      const result = deriveResult(slowShare({ growth: 3 }))!
+      expect(result.requiredTakeHomeMonthly).toBe(2125.63)
+      expect(result.gap?.monthly).toBe(125.63)
+    })
+
+    it('that finishes within 60 months has no gap, at any share', () => {
+      for (const rate of [10, 25, 50, 100]) {
+        expect(deriveResult(slowShare({ housing: '0', rate }))!.gap, `${rate}%`).toBeNull()
+      }
+    })
+
+    it('that finishes in exactly 60 months has no gap, and a penny less spare cash has a 1p gap', () => {
+      // £6,000 at 100% and 0%: £100 spare cash is exactly 60 months.
+      const exact = deriveResult(slowShare({ rate: 100, housing: '1900' }))!
+      expect(exact.months).toBe(60)
+      expect(exact.gap).toBeNull()
+
+      const pennyShort = deriveResult(slowShare({ rate: 100, housing: '1900.01' }))!
+      expect(pennyShort.isAffordable).toBe(false)
+      expect(pennyShort.gap?.monthly).toBe(0.01)
+    })
+
+    it('with nothing spare includes getting spare cash back to £0 (#356)', () => {
+      const result = deriveResult(slowShare({ housing: '2300' }))!
+      // £300 over budget, then the £200 the plan needs.
+      expect(result.gap?.monthly).toBe(500)
+      expect(result.gap?.overCommitted).toBe(300)
+    })
+
+    it('has no gap at a 0% share, where no spare cash would help', () => {
+      const result = deriveResult(slowShare({ rate: 0 }))!
+      expect(result.isAffordable).toBe(false)
+      expect(result.gap).toBeNull()
+    })
+  })
+
+  describe('a plan with a monthly figure of its own', () => {
+    it('a fixed amount £150 over spare cash has a £150 gap, the figure the verdict names', () => {
+      const result = deriveResult(fixedAmountNo({ monthlyAmount: '1150' }))!
+      expect(result.isAffordable).toBe(false)
+      expect(result.verdictSub).toBe('£1,150/month is £150 more than your spare cash.')
+      expect(result.gap?.monthly).toBe(150)
+      expect(result.gap?.yardstick).toEqual({ kind: 'plan', monthly: 1150 })
+    })
+
+    it('a goal-date plan has the gap its verdict names', () => {
+      // £6,000 in 4 months at 0% is £1,500 a month against £1,000 spare cash.
+      const result = deriveResult(fixedAmountNo({ saveFlavor: 'goal', goalMonths: 4 }))!
+      expect(result.verdictSub).toMatch(/is £500 more than your spare cash\./)
+      expect(result.gap?.monthly).toBe(500)
+      expect(result.gap?.yardstick).toEqual({ kind: 'plan', monthly: 1500 })
+    })
+
+    it('a finance plan has the gap its verdict names', () => {
+      // £2,400 over 12 months at 0% is £200 a month against £150 spare cash.
+      const result = deriveResult(makeState({ mode: 'monthly', itemPrice: '2400', takeHome: '1000', housing: '850', term: 12, growth: 0 }))!
+      expect(result.verdictSub).toMatch(/^£200\/month is £50 more than your spare cash\./)
+      expect(result.gap?.monthly).toBe(50)
+      expect(result.gap?.yardstick).toEqual({ kind: 'plan', monthly: 200 })
+    })
+
+    it('agrees with the verdict about a gap that rounds near a half pound', () => {
+      // The shortfall is £149.496 before pence: the verdict and the gap both read it as £149.50, so both say £150.
+      const result = deriveResult(fixedAmountNo({ monthlyAmount: '1149.496' }))!
+      expect(result.gap?.monthly).toBe(149.5)
+      expect(result.verdictSub).toBe('£1,149/month is £150 more than your spare cash.')
+    })
+
+    it('has no gap when it fits exactly, and a 1p gap a penny over', () => {
+      expect(deriveResult(fixedAmountNo({ monthlyAmount: '1000' }))!.gap).toBeNull()
+      expect(deriveResult(fixedAmountNo({ monthlyAmount: '1000.01' }))!.gap?.monthly).toBe(0.01)
+      // Pence outgoings that exactly use up the difference still fit (#388).
+      expect(deriveResult(fixedAmountNo({ monthlyAmount: '899.93', housing: '100.07' }))!.gap).toBeNull()
+    })
+
+    it('has no gap for a fixed amount past the 5-year cap, which more spare cash would not shorten', () => {
+      const tooLong = deriveResult(fixedAmountNo({ monthlyAmount: '99' }))!
+      expect(tooLong.isAffordable).toBe(false)
+      expect(tooLong.gap).toBeNull()
+    })
+
+    it('includes getting spare cash back to £0 when outgoings exceed take-home', () => {
+      const result = deriveResult(fixedAmountNo({ saveFlavor: 'goal', goalMonths: 4, housing: '1200', savingsMonthly: '50' }))!
+      // £250 over budget, then the £1,500 a month the date needs.
+      expect(result.gap?.monthly).toBe(1750)
+      expect(result.gap?.overCommitted).toBe(250)
+      expect(result.gap?.essentials).toBe(1200)
+      expect(result.gap?.regularSaving).toBe(50)
+    })
+
+    it('carries the take-home the plan needs, for the pay rise', () => {
+      const result = deriveResult(fixedAmountNo({ housing: '400' }))!
+      expect(result.gap?.requiredTakeHomeMonthly).toBe(result.requiredTakeHomeMonthly)
+    })
+  })
+
+  describe('the emergency fund keeps its rule', () => {
+    it('has a gap for a goal date it cannot reach', () => {
+      // A £3,000 cushion in 2 months is £1,500 a month against £1,500 spare: it fits. In 1 month it is £3,000.
+      expect(deriveResult(emergency({ saveFlavor: 'goal', goalMonths: 2 }))!.gap).toBeNull()
+      const result = deriveResult(emergency({ saveFlavor: 'goal', goalMonths: 1 }))!
+      expect(result.isAffordable).toBe(false)
+      expect(result.gap?.monthly).toBe(1500)
+    })
+
+    it('has none for a fixed amount, which no required take-home reverses', () => {
+      expect(deriveResult(emergency({ saveFlavor: 'duration', rateMode: 'amount', monthlyAmount: '5000' }))!.gap).toBeNull()
+    })
+  })
+
+  it('has no gap when savings already cover the price', () => {
+    expect(deriveResult(fixedAmountNo({ savings: '6000' }))!.gap).toBeNull()
+  })
+
+  it('is the same in salary mode, read from the stored take-home', () => {
+    const result = deriveResult(fixedAmountNo({ takeHomeMode: 'salary', grossSalary: '15000', takeHome: '1000' }))!
+    expect(result.gap?.monthly).toBe(500)
+  })
+
+  // Every mode with no gap shows no panel, and every mode with one says "No".
+  it.each([
+    ['share of spare cash', { saveFlavor: 'duration', rateMode: 'percent', rate: 30 }],
+    ['fixed amount', { saveFlavor: 'duration', rateMode: 'amount', monthlyAmount: '700' }],
+    ['goal date', { saveFlavor: 'goal', goalMonths: 18 }],
+    ['finance', { mode: 'monthly', term: 24, growth: 6 }],
+  ] as const)('a %s plan has a gap exactly when its verdict is "No"', (_label, plan) => {
+    for (const housing of ['0', '300', '600', '640', '660', '690', '700', '900', '1100']) {
+      const result = deriveResult(fixedAmountNo({ ...plan, itemPrice: '9000', housing }))!
+      expect(result.gap !== null, `housing £${housing}`).toBe(!result.isAffordable)
+    }
   })
 })

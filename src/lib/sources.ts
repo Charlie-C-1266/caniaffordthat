@@ -70,7 +70,7 @@ export const SOURCES = {
     label: 'GOV.UK — Income Tax rates and personal allowances',
     url: 'https://www.gov.uk/income-tax-rates',
     usedFor:
-      'The reverse "what salary would I need?" engine: the £12,570 personal allowance (tapered over £100k) and the 20/40/45% bands (2026-27, England/Wales/NI).',
+      'The salary engine behind the "or earn it" pay rise and salary mode: the £12,570 personal allowance (tapered over £100k) and the 20/40/45% bands (2026-27, England/Wales/NI).',
   },
   nationalInsurance: {
     label: 'GOV.UK — National Insurance rates and categories',

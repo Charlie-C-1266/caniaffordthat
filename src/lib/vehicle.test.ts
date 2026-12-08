@@ -739,3 +739,52 @@ describe('config sanity', () => {
     expect(financeRowLabel('cash')).toBe('Finance')
   })
 })
+
+// #443: the car's "Close the gap" figure is its total monthly cost less spare
+// cash, the same figure the verdict names, to the penny.
+
+/** HP on £12,000 over 12 months at 0%: £1,000 a month, plus £60 maintenance. */
+const hp = (overrides: Partial<CalculatorState> = {}) =>
+  makeCarState({ vehicleMethod: 'hp', term: 12, maintenanceMonthly: '60', housing: '900', ...overrides })
+
+describe('deriveVehicleResult — the gap to close (#443)', () => {
+  it('is the total monthly cost less spare cash, the figure the verdict names', () => {
+    // £1,060 a month against £1,100 spare is fine; against £950 it is £110 short.
+    expect(deriveVehicleResult(hp())!.gap).toBeNull()
+
+    const result = deriveVehicleResult(hp({ housing: '1050' }))!
+    expect(result.isAffordable).toBe(false)
+    expect(result.verdictSub).toBe('£1,060/month is £110 more than your spare cash.')
+    expect(result.gap?.monthly).toBe(110)
+    expect(result.gap?.yardstick).toEqual({ kind: 'plan', monthly: 1060 })
+    expect(result.gap?.essentials).toBe(1050)
+    expect(result.gap?.requiredTakeHomeMonthly).toBe(result.requiredTakeHomeMonthly)
+  })
+
+  it('has no gap when the car fits exactly, and a 1p gap a penny over', () => {
+    expect(deriveVehicleResult(hp({ housing: '940' }))!.gap).toBeNull()
+    const pennyOver = deriveVehicleResult(hp({ housing: '940.01' }))!
+    expect(pennyOver.isAffordable).toBe(false)
+    expect(pennyOver.gap?.monthly).toBe(0.01)
+  })
+
+  it('counts regular saving as committed, and names it for the "free it up" route', () => {
+    const result = deriveVehicleResult(hp({ savingsMonthly: '200' }))!
+    expect(result.gap?.monthly).toBe(160)
+    expect(result.gap?.regularSaving).toBe(200)
+    expect(result.gap?.overCommitted).toBe(0)
+  })
+
+  it('includes getting spare cash back to £0 when outgoings exceed take-home', () => {
+    const result = deriveVehicleResult(hp({ housing: '2100' }))!
+    expect(result.gap?.monthly).toBe(1160)
+    expect(result.gap?.overCommitted).toBe(100)
+  })
+
+  it('judges a cash car on its running costs, as its verdict does', () => {
+    const cash = deriveVehicleResult(hp({ vehicleMethod: 'cash', housing: '1980' }))!
+    expect(cash.isAffordable).toBe(false)
+    expect(cash.gap?.monthly).toBe(40)
+    expect(deriveVehicleResult(hp({ vehicleMethod: 'cash' }))!.gap).toBeNull()
+  })
+})

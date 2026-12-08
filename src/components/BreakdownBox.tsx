@@ -8,7 +8,7 @@ import { useId, type ReactNode } from 'react'
  *   (`aria-labelledby`) — the vehicle card's "Monthly costs" and "The deal",
  *   the payslip's "Each month";
  * - `label`: for a box with no visible heading — the standard card's single
- *   box, SalaryFlip's — a name read out but not shown (`aria-label`).
+ *   box — a name read out but not shown (`aria-label`).
  */
 type BreakdownBoxName = { heading: string; label?: never } | { label: string; heading?: never }
 

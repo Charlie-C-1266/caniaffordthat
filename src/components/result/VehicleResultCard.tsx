@@ -1,6 +1,6 @@
 import { ResultCard } from './ResultCard'
 import { ResultChart } from './ResultChart'
-import { SalaryFlip } from './SalaryFlip'
+import { CloseTheGap } from './CloseTheGap'
 import { BreakdownBox } from '../BreakdownBox'
 import { BreakdownRow } from '../BreakdownRow'
 import { TotalRow } from '../TotalRow'
@@ -117,12 +117,9 @@ export function VehicleResultCard({ result, scrollToIndex }: VehicleResultCardPr
         </div>
       )}
 
-      <SalaryFlip
-        requiredTakeHomeMonthly={result.requiredTakeHomeMonthly}
-        current={currentPayOf(state)}
-        profile={payProfileOf(state)}
-        accentColor={eyebrowColor}
-      />
+      {result.gap && (
+        <CloseTheGap gap={result.gap} current={currentPayOf(state)} profile={payProfileOf(state)} accentColor={eyebrowColor} />
+      )}
 
       <div style={{ marginBottom: 16, fontSize: 'var(--fs-helper)', fontWeight: 600 }}>
         <TextLink href="/methodology/vehicle/" newTab>

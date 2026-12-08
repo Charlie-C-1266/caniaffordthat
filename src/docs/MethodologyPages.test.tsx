@@ -80,7 +80,7 @@ function expectEveryTableHasRowHeaders(atLeastTables: number) {
 describe('SalaryMethodologyPage', () => {
   it('renders without throwing and exposes its top-level heading', () => {
     render(<SalaryMethodologyPage />)
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('How the “what salary would I need?” flip works')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('How we work out the salary a plan needs')
   })
 
   it('cites every salary source, each pointing at that source URL', () => {
@@ -148,7 +148,17 @@ describe('SalaryMethodologyPage', () => {
     expect(limitations).toBeDefined()
     expect(within(limitations as HTMLElement).getAllByRole('rowheader').length).toBeGreaterThan(0)
   })
-  it('explains when a fixed-amount saving plan gets a salary flip (#392)', () => {
+  it('describes the pay rise as the "or earn it" route of the "Close the gap" panel (#443)', () => {
+    render(<SalaryMethodologyPage />)
+    const page = document.body.textContent ?? ''
+    expect(page).toContain('“Close the gap” panel')
+    expect(page).toContain('free it up')
+    expect(page).toContain('“or earn it” pay rise')
+    expect(page).toContain('The panel only appears when there is a gap')
+    expect(page).not.toMatch(/flip/i)
+  })
+
+  it('explains when a fixed-amount saving plan has a gap to close (#392)', () => {
     render(<SalaryMethodologyPage />)
     const row = screen.getByRole('rowheader', { name: 'Saving a fixed amount each month' }).closest('tr')
     const text = row?.textContent ?? ''

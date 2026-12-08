@@ -1,6 +1,6 @@
 import { ResultCard } from './ResultCard'
 import { ResultChart } from './ResultChart'
-import { SalaryFlip } from './SalaryFlip'
+import { CloseTheGap } from './CloseTheGap'
 import { BreakdownBox } from '../BreakdownBox'
 import { BreakdownRow } from '../BreakdownRow'
 import { TotalRow } from '../TotalRow'
@@ -49,13 +49,8 @@ export function StandardResultCard({ result, scrollToIndex }: StandardResultCard
         <TotalRow label={result.targetRowLabel} value={fmt(result.target)} kind="figure" />
       </BreakdownBox>
 
-      {result.requiredTakeHomeMonthly !== null && (
-        <SalaryFlip
-          requiredTakeHomeMonthly={result.requiredTakeHomeMonthly}
-          current={currentPayOf(state)}
-          profile={payProfileOf(state)}
-          accentColor={eyebrowColor}
-        />
+      {result.gap && (
+        <CloseTheGap gap={result.gap} current={currentPayOf(state)} profile={payProfileOf(state)} accentColor={eyebrowColor} />
       )}
 
       <ResultActions scrollToIndex={scrollToIndex} />

@@ -6,7 +6,7 @@ import { useCalculator } from '../../../state/calculatorContext'
 import type { PayProfileState } from '../../../lib/payProfile'
 
 interface AboutYourPayProps {
-  /** True in salary mode, where these change the take-home shown; otherwise they only feed "what salary would this take?". */
+  /** True in salary mode, where these change the take-home shown; otherwise they only feed the "Close the gap" panel's pay rise. */
   salaryMode: boolean
   accentColor: string
   /** Applies a change to the pay profile. The Budget step re-works take-home from it in salary mode. */

@@ -2,8 +2,9 @@
 
 A single-page scrollytelling calculator that helps you decide whether something
 is affordable — by working out how long it'd take to save up for it, or what the
-monthly payment would be if you financed it, and then flipping the question
-round to show what salary you'd need to earn to afford it.
+monthly payment would be if you financed it. When it doesn't fit, it shows the
+extra spare cash a month that would close the gap, and the ways to find it:
+spending less, putting less away elsewhere, or the pay rise it would take.
 
 Standalone POC: React + Vite, GBP-only, and no backend — a pure static,
 client-side app. This repository contains the full source, tests, and Docker

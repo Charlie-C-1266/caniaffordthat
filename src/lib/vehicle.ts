@@ -1,5 +1,6 @@
 import { fitsWithin, fmt, fmtPenceIfAny, num, paymentForFinance } from './calculations'
-import { committedOutgoingsOf, regularSavingOf, spareCashOf } from './budget'
+import { committedOutgoingsOf, monthlyOutgoingsOf, regularSavingOf, spareCashOf } from './budget'
+import { spareCashGap, type SpareCashGap } from './gap'
 import { commitmentFitSub, withinReachVerdict } from './resultCopy'
 import { financeProjection, type Projection } from './projection'
 import { budgetBreakdown, type BudgetBreakdown } from './budgetSplit'
@@ -236,8 +237,10 @@ export interface VehicleResult {
   projection: Projection | null
   /** How the car's total monthly cost sits within the budget — the data behind the budget donut. */
   budget: BudgetBreakdown
-  /** Monthly take-home the car needs to be affordable (essentials + its total monthly cost), for the reverse "what salary?" panel. */
+  /** Monthly take-home the car needs to be affordable: everything already committed plus its total monthly cost. */
   requiredTakeHomeMonthly: number
+  /** The extra spare cash a month the car needs, for the "Close the gap" panel; `null` when it fits (#443). */
+  gap: SpareCashGap | null
   /** Caveats worth the user's attention, rendered under the breakdown. */
   notes: string[]
 }
@@ -331,6 +334,9 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
   const totalMonthly = financeMonthly + running.total
   // To the penny (#388), the same test the sub-line and the donut make.
   const isAffordable = fitsWithin(totalMonthly, spareCash)
+  // Affordable when the car's total monthly cost fits spare cash, so the
+  // take-home it needs is everything already committed plus that cost.
+  const requiredTakeHomeMonthly = committedOutgoingsOf(state) + totalMonthly
 
   // --- The projection: balance repaid over the term ---
   // A PCP payment amortises only down to its balloon, so the repaid series
@@ -420,9 +426,15 @@ export function deriveVehicleResult(state: CalculatorState): VehicleResult | nul
     subheadline,
     projection,
     budget: budgetBreakdown(state, totalMonthly),
-    // Affordable when the car's total monthly cost fits spare cash, so the
-    // take-home it needs is everything already committed plus that cost.
-    requiredTakeHomeMonthly: committedOutgoingsOf(state) + totalMonthly,
+    requiredTakeHomeMonthly,
+    gap: spareCashGap({
+      isAffordable,
+      requiredTakeHomeMonthly,
+      takeHome,
+      essentials: monthlyOutgoingsOf(state),
+      regularSaving,
+      yardstick: { kind: 'plan', monthly: totalMonthly },
+    }),
     notes,
   }
 }
