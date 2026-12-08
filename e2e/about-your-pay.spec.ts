@@ -3,8 +3,8 @@ import { goToResult } from './helpers'
 import { CURRENT_TAX_YEAR } from '../src/lib/taxYears'
 
 // "About your pay" on the Budget step: a student loan and a workplace pension
-// change salary mode's take-home, carry through to the "what salary would
-// this take?" panel, and survive a shared link.
+// change salary mode's take-home, carry through to the "Close the gap"
+// panel's pay rise, and survive a shared link.
 
 /** From the landing page to the Budget step for a £1,200 big purchase. */
 async function goToBudget(page: Page, search = '') {
@@ -38,12 +38,17 @@ test.describe('About your pay', () => {
     await expect(page.getByText('PENSION', { exact: true })).toBeVisible()
     await expect(page.getByText('£2,234.52')).toBeVisible()
     await expect(page.getByText(/single PAYE salary, Plan 2 student loan, 5% net pay pension\./).first()).toBeVisible()
+  })
 
-    // The flip panel works under the same loan and pension, and says so.
-    await salary.press('Enter')
-    await page.getByRole('button', { name: 'I have a goal date' }).click()
+  test('the "Close the gap" pay rise is worked out under the loan and pension, and says so', async ({ page }) => {
+    // £50,000 in 12 months on £35,000 with Plan 2 and a 5% net pay pension: a gap to close.
+    await page.goto(
+      '/?goalId=big&mode=save&saveFlavor=goal&itemPrice=50000&goalMonths=12&takeHomeMode=salary&grossSalary=35000&takeHome=2234.52&studentPlan=plan2&postgradLoan=0&pensionArrangement=netpay&pensionMode=percent&pensionPercent=5',
+    )
     await goToResult(page)
-    await expect(page.getByText(/Estimate for England, Wales & NI, .* Plan 2 student loan, 5% net pay pension\./)).toBeVisible()
+    const panel = page.getByRole('region', { name: 'Close the gap', exact: true })
+    await expect(panel.getByTestId('close-the-gap-earn')).toContainText('after tax, NI, student loan and pension, on your £35,000 salary.')
+    await expect(panel.getByText(/Estimate for England, Wales & NI, .* Plan 2 student loan, 5% net pay pension\./)).toBeVisible()
   })
 
   test('a shared link brings the loan and pension back, with the section open', async ({ page }) => {
@@ -141,8 +146,8 @@ test.describe('About your pay', () => {
     const pensionRow = page.getByText('PENSION', { exact: true }).locator('xpath=following-sibling::*[1]')
     await expect(pensionRow).toHaveText(/£150\.50/)
     // ...and the caption below it, which used to say "£151/month". Anchored to
-    // its opening words, since the Result step's SalaryFlip carries the same
-    // profile wording after "Estimate for" and is in the DOM too.
+    // its opening words, since the Result step's "Close the gap" panel carries
+    // the same profile wording after "Estimate for" whenever it shows.
     await expect(
       page.getByText(/^England, Wales & NI, .* — single PAYE salary, Plan 2 and Postgraduate Loan, £150\.50\/month net pay pension\./),
     ).toBeVisible()

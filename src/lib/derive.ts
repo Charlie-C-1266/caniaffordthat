@@ -6,6 +6,7 @@ import { AFFORDABILITY_MONTHS_CAP } from './affordability'
 import { resultCopy, type ResultKind } from './resultCopy'
 import { budgetBreakdown, type BudgetBreakdown } from './budgetSplit'
 import { financeProjection, savingProjection, type Projection } from './projection'
+import { spareCashGap, type SpareCashGap } from './gap'
 import type { CalculatorState } from '../state/types'
 
 // The affordability result for the current state. What it's built from lives
@@ -41,14 +42,16 @@ export interface DerivedResult {
   projection: Projection | null
   /** How the monthly commitment sits within the budget — the data behind the budget donut. */
   budget: BudgetBreakdown
-  /** Monthly take-home the plan needs to be affordable, for the reverse "what salary?" panel; `null` when income doesn't affect the verdict (a fixed-amount save that runs past the 60-month cap, or the emergency fund's fixed amount) or there's no target. */
+  /** Monthly take-home the plan needs to be affordable; `null` when income doesn't affect the verdict (a fixed-amount save that runs past the 60-month cap, or the emergency fund's fixed amount) or there's no target. */
   requiredTakeHomeMonthly: number | null
+  /** The extra spare cash a month a "No" needs, for the "Close the gap" panel; `null` when there is no gap to close (#443). */
+  gap: SpareCashGap | null
 }
 
 /**
  * The least spare cash, in whole pence, whose `ratePct`% reaches `target`
  * within the 60-month cap: the reverse of the share-of-spare-cash verdict,
- * for the salary flip.
+ * for the "Close the gap" panel and its pay rise.
  *
  * Worked to the penny rather than left as the exact annuity figure, because
  * the verdict reaches its target to the penny (#390) and the flip compares
@@ -168,8 +171,8 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
         : savingProjection(target, contribution, state.growth, months)
       : null
 
-  // The take-home the plan needs to be affordable, for the reverse "what
-  // salary?" panel. Each mode's affordability boundary reverses differently:
+  // The take-home the plan needs to be affordable, which the "Close the gap"
+  // panel measures the gap from and turns into a pay rise. Each mode's affordability boundary reverses differently:
   //  - fixed monthly commitment (goal-date save, finance): the commitment must
   //    fit spare cash, so required take-home = essentials + the commitment.
   //  - share-of-spare-cash saving: the plan is affordable within the 60-month
@@ -249,5 +252,19 @@ export function deriveResult(state: CalculatorState): DerivedResult | null {
     projection,
     budget: budgetBreakdown(state, contribution),
     requiredTakeHomeMonthly,
+    // Measured against the 5-year cap in a share-of-spare-cash plan, which
+    // has no monthly figure of its own, and against the plan's own monthly
+    // figure everywhere else.
+    gap: spareCashGap({
+      isAffordable,
+      requiredTakeHomeMonthly,
+      takeHome,
+      essentials: essentialSpend,
+      regularSaving,
+      yardstick:
+        isDuration && state.rateMode === 'percent'
+          ? { kind: 'withinCap', ratePct: state.rate, capMonths: AFFORDABILITY_MONTHS_CAP }
+          : { kind: 'plan', monthly: contribution },
+    }),
   }
 }

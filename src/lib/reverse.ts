@@ -12,10 +12,12 @@ import { NO_DEDUCTIONS, type PayProfile } from './deductions'
 import { fitsWithin, num, roundPence } from './calculations'
 import type { CalculatorState } from '../state/types'
 
-// The "flip it" story: given the monthly take-home a plan needs to be
+// The salary behind a plan: given the monthly take-home a plan needs to be
 // affordable (computed per-mode in derive.ts / vehicle.ts), work out the gross
-// salary behind it and how it compares to what the user earns now. Pure glue
-// over the salary engine so it's unit-testable and shared by both result cards.
+// salary behind it and how it compares to what the user earns now. It is the
+// "or earn it" route of the result's "Close the gap" panel (#443): the pay
+// rise that would take home the gap. Pure glue over the salary engine so it's
+// unit-testable and shared by both result cards.
 //
 // Two rules keep the comparison honest wherever one take-home can come from
 // more than one salary, which today's tables never produce but a large
@@ -44,7 +46,8 @@ export function currentPayOf(state: Pick<CalculatorState, 'takeHomeMode' | 'gros
   return { kind: 'takehome', takeHomeMonthly: num(state.takeHome) }
 }
 
-interface SalaryFlip {
+/** The salary behind a plan's required take-home, against the user's own pay. */
+export interface SalaryFlip {
   /** Annual take-home the plan needs. */
   requiredTakeHomeAnnual: number
   /** The lowest gross salary that yields that take-home. */

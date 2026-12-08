@@ -3,7 +3,7 @@ import { NEW_TAB_SUFFIX } from './newTab'
 
 // A drift guard, in the spirit of iconRegistry.test.ts (#283). A link that
 // opens a new tab has to say so (#379), and only TextLink and SourcesLink do.
-// SalaryFlip once hand-rolled its own `<a target="_blank">`, copying
+// The old salary panel once hand-rolled its own `<a target="_blank">`, copying
 // TextLink's styles and missing anything TextLink later learnt. This fails
 // when any other non-test source opens a new tab itself, so the next one goes
 // through TextLink too.
@@ -17,7 +17,7 @@ describe('links that open a new tab', () => {
     // Without this the assertion below would pass vacuously if the glob ever
     // stopped matching.
     expect(searchable.length).toBeGreaterThan(50)
-    expect(searchable.map(([path]) => path)).toContain('/src/components/result/SalaryFlip.tsx')
+    expect(searchable.map(([path]) => path)).toContain('/src/components/result/CloseTheGap.tsx')
   })
 
   it('are opened only by TextLink and SourcesLink, which both warn', () => {

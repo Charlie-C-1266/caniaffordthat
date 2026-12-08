@@ -54,7 +54,7 @@ test.describe('salary methodology page', () => {
   test('publishes the working: the tax and NI bands, the £100k taper, and the honesty section', async ({ page }) => {
     await page.goto('/methodology/salary/')
 
-    await expect(page.getByRole('heading', { name: /what salary would I need/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'How we work out the salary a plan needs', level: 1 })).toBeVisible()
 
     // The income-tax bands quote the real thresholds, straight from the constants.
     await expect(page.getByText('£12,570 to £50,270').first()).toBeVisible()
@@ -74,12 +74,13 @@ test.describe('salary methodology page', () => {
     await expect(page.getByText(/£39,520/).first()).toBeVisible()
   })
 
-  test('the result card links to the salary methodology page', async ({ page }) => {
-    await page.goto('/?goalId=big&itemPrice=15000&takeHome=2500')
+  test('the "Close the gap" panel links to the salary methodology page', async ({ page }) => {
+    // £15,000 by a date 12 months off on £1,000 take-home: a gap to close, so the panel shows.
+    await page.goto('/?goalId=big&mode=save&saveFlavor=goal&goalMonths=12&itemPrice=15000&takeHome=1000')
     await page.getByRole('button', { name: 'Result', exact: true }).click()
     await page.getByText('Copy result link').waitFor()
 
-    const link = page.getByRole('link', { name: /how this is worked out/i })
+    const link = page.getByRole('link', { name: /how the pay rise is worked out/i })
     await expect(link).toHaveAttribute('href', '/methodology/salary/')
   })
 

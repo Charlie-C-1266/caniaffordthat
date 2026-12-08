@@ -6,6 +6,7 @@ import { StandardResultCard } from './StandardResultCard'
 import { budgetBreakdown } from '../../lib/budgetSplit'
 import { DEFAULT_STATE } from '../../state/defaults'
 import type { DerivedResult } from '../../lib/derive'
+import type { SpareCashGap } from '../../lib/gap'
 import type { CalculatorState } from '../../state/types'
 
 // The engines behind this card (derive.ts, projection.ts, budgetSplit.ts) are
@@ -16,7 +17,7 @@ import type { CalculatorState } from '../../state/types'
 
 const noop = () => {}
 
-/** A plain savings result: no finance totals, no reverse-salary panel. */
+/** A plain savings result: no finance totals, no gap to close. */
 function savingsResult(overrides: Partial<DerivedResult> = {}): DerivedResult {
   return {
     spareCash: 1200,
@@ -45,6 +46,7 @@ function savingsResult(overrides: Partial<DerivedResult> = {}): DerivedResult {
     projection: null,
     budget: budgetBreakdown(DEFAULT_STATE, 400),
     requiredTakeHomeMonthly: null,
+    gap: null,
     ...overrides,
   }
 }
@@ -136,21 +138,33 @@ describe('StandardResultCard', () => {
     })
   })
 
-  describe('the reverse-salary panel', () => {
-    it('is absent when the plan needs no particular income', () => {
-      renderCard(savingsResult({ requiredTakeHomeMonthly: null }), { goalId: 'holiday' })
+  describe('the "Close the gap" panel (#443)', () => {
+    /** A £600/month gap on a £2,000 take-home, measured against a £1,800/month plan. */
+    const GAP: SpareCashGap = {
+      monthly: 600,
+      yardstick: { kind: 'plan', monthly: 1800 },
+      overCommitted: 0,
+      essentials: 800,
+      regularSaving: 0,
+      requiredTakeHomeMonthly: 2600,
+    }
 
-      expect(screen.queryByText('Flip it — what salary would this take?')).toBeNull()
+    it('is absent when there is no gap, even where the plan needs a take-home', () => {
+      renderCard(savingsResult({ requiredTakeHomeMonthly: 1500, gap: null }), { goalId: 'holiday', takeHome: '2000' })
+
+      expect(screen.queryByTestId('close-the-gap')).toBeNull()
+      expect(screen.queryByText(/what salary would this take/i)).toBeNull()
     })
 
-    it('renders when the plan reports a required take-home', () => {
-      renderCard(savingsResult({ requiredTakeHomeMonthly: 2600 }), { goalId: 'holiday', takeHome: '2000' })
+    it('renders the gap the result reports', () => {
+      renderCard(savingsResult({ isAffordable: false, requiredTakeHomeMonthly: 2600, gap: GAP }), { goalId: 'holiday', takeHome: '2000' })
 
-      expect(screen.getByText('Flip it — what salary would this take?')).toBeTruthy()
+      expect(screen.getByRole('region', { name: 'Close the gap' })).toBeTruthy()
+      expect(screen.getByTestId('close-the-gap-headline').textContent).toBe('£600/month more spare cash would do it.')
     })
 
-    it('works under the loan and pension from "About your pay", and says so', () => {
-      renderCard(savingsResult({ requiredTakeHomeMonthly: 2600 }), {
+    it('works the pay rise out under the loan and pension from "About your pay", and says so', () => {
+      renderCard(savingsResult({ isAffordable: false, requiredTakeHomeMonthly: 2600, gap: GAP }), {
         goalId: 'holiday',
         takeHome: '2000',
         studentPlan: 'plan2',
@@ -158,6 +172,7 @@ describe('StandardResultCard', () => {
       })
 
       expect(screen.getByText(/single PAYE salary, Plan 2 student loan, 5% salary sacrifice pension\./)).toBeTruthy()
+      expect(screen.getByTestId('close-the-gap-earn').textContent).toMatch(/after tax, NI, student loan and pension/)
     })
   })
 

@@ -6,8 +6,8 @@ import type { CSSProperties } from 'react'
  * - `'figure'`: an amount, a term or a rate — `£2,195.69`, `−£137.53`,
  *   `48 months`, `9.9%`. Held to one line and never shrunk.
  * - `'text'`: free text that can be as long as whatever the user typed — the
- *   standard card's GOAL and the vehicle card's CAR (`<name> — £<price>`),
- *   and SalaryFlip's bottom line (`£1,200 to spare`). Wraps.
+ *   standard card's GOAL and the vehicle card's CAR (`<name> — £<price>`).
+ *   Wraps.
  *
  * Required at every call site, rather than a `wrapValue` flag that defaults to
  * one line: with a default, a new free-text row whose author forgot the flag
@@ -44,7 +44,7 @@ const LABEL_VALUE_GAP = 12
  * this it drops onto a line of its own under the label instead (see the
  * component note). 10ch is ten characters of the box's mono face — room for
  * "£1,200/mo" — which keeps GOAL and CAR beside their values on a 320px phone
- * while SalaryFlip's long bottom-line labels hand theirs a full line.
+ * while a long label beside a text value hands it a full line.
  */
 const TEXT_VALUE_MIN_BESIDE = '10ch'
 
@@ -97,7 +97,7 @@ const SPAN_STYLES: Record<BreakdownValueKind, { label: CSSProperties; value: CSS
  *   width, which is what a flex item is sized against;
  * - the row wraps (`flexWrap: 'wrap'`), and the value asks for at least
  *   `TEXT_VALUE_MIN_BESIDE` beside the label. When there is less than that —
- *   SalaryFlip's `MORE TAKE-HOME NEEDED` and `YOU CAN COVER IT` on a phone —
+ *   a long label such as `MORE TAKE-HOME NEEDED` on a phone —
  *   the value drops onto its own line under the label, right-aligned, rather
  *   than being squeezed into a column a few characters wide. Where there is
  *   room, as for GOAL and CAR at every width, it stays beside the label and

@@ -65,16 +65,16 @@ test.describe('links that open a new tab say so (#379)', () => {
   })
 
   test('on the Result step', async ({ page }) => {
-    // #392's repro link: a fixed amount judged "No", so the salary flip shows.
+    // #392's repro link: a fixed amount judged "No", so the "Close the gap" panel shows.
     await page.goto(
       '/?goalId=luxury&mode=save&saveFlavor=duration&itemPrice=6000&takeHomeMode=takehome&takeHome=1000&rateMode=amount&monthlyAmount=1500&growth=0',
     )
     await page.getByRole('button', { name: 'Result', exact: true }).click()
     await page.getByText('Copy result link').waitFor()
 
-    // The header's "Our sources" pill and the salary flip's methodology link.
+    // The header's "Our sources" pill and the "Close the gap" panel's methodology link.
     await expectNewTabLinksWarn(page, 2)
-    await expect(page.getByRole('link', { name: `See how this is worked out → ${WARNING}`, exact: true })).toHaveCount(1)
+    await expect(page.getByRole('link', { name: `See how the pay rise is worked out → ${WARNING}`, exact: true })).toHaveCount(1)
     await expect(page.getByRole('link', { name: `Our sources ${WARNING}`, exact: true })).toHaveCount(1)
   })
 })

@@ -86,8 +86,9 @@ reference profile and fixed monthly pensions with both loans. It also checks the
 answer is the first salary to reach each take-home, across the whole range, for
 relief at source at 30%, 40% and 50% with both loans.
 
-**The flip panel** (`salaryFlip` in `src/lib/reverse.ts`, drawn by
-`src/components/result/SalaryFlip.tsx`) follows three rules:
+**The "or earn it" pay rise** (`salaryFlip` in `src/lib/reverse.ts`, worded by
+`src/lib/gapCopy.ts` and drawn on the "Close the gap" panel,
+`src/components/result/CloseTheGap.tsx`, #443) follows three rules:
 
 - A salary typed in salary mode is used as typed, never worked back out of the
   take-home it produces.
@@ -95,8 +96,9 @@ relief at source at 30%, 40% and 50% with both loans.
   lowest salary that reaches a target can sit below the user's own salary while
   their take-home still falls short of it.
 - In take-home mode, when more than one salary gives the take-home entered, the panel
-  shows no salary estimate and no pay-rise figure. It still says whether the plan
-  fits, gives the gap in take-home, and suggests entering a salary instead.
+  shows no salary estimate and no pay-rise figure. It still leads with the gap in
+  spare cash, gives the salary needed, and suggests entering a salary instead.
+  (The panel only appears when there is a gap, so it never says a plan fits.)
 
 A pay rise is measured to the next salary above the user's that reaches the target,
 and the amount to spare down to the last one below it, where take-home would drop
@@ -134,10 +136,10 @@ at, which must never reach the screen as a salary.
 - The salary methodology page must explain, with live figures, why payslip take-home
   can fall as salary rises while the year's position still rises. The site publishes
   its working before its figures.
-- The flip panel must name the relief-at-source pension in the stretch note, and add
+- The "Close the gap" panel must name the relief-at-source pension in the stretch note, and add
   that, over the whole year, once higher-rate relief is claimed back, earning more
   still leaves you better off. (It already works under the pay profile.)
-- The flip panel must say plainly when no salary reaches a take-home, rather than
+- The "Close the gap" panel must say plainly when no salary reaches a take-home, rather than
   show a salary.
 
 The monotonicity sweep in `salary.test.ts` stays as the tripwire: it fails if a

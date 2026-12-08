@@ -53,15 +53,15 @@ export function num(v: number | string): number {
 // 10 into an 11-month one (#390), and a donut "£0 over" beside a "Yes" (#417).
 // So every "does this sum fit inside that one?" question is asked once, here,
 // in whole pence, and the verdict, its sub-line, the donut, the month count
-// and the salary flip all read the same answer.
+// and the "Close the gap" panel all read the same answer.
 
 /**
  * Whole pence in a sum of pounds. Snapped to a millionth of a pound first so
  * that floating-point noise can't tip an exact half-penny either way: £600.005
  * is stored as 600.00499999…, and a sum that lands on the same half-penny by
- * a different route (outgoings plus the commitment, as the salary flip adds
+ * a different route (outgoings plus the commitment, as the required take-home adds
  * them) can come out a hair above. Without the snap the two would round to
- * different pence and the verdict and the flip could disagree.
+ * different pence and the verdict and the gap could disagree.
  */
 function wholePence(pounds: number): number {
   return Math.round(Math.round(pounds * 1_000_000) / 10_000)
@@ -76,6 +76,17 @@ function wholePence(pounds: number): number {
  */
 export function fitsWithin(amount: number, limit: number): boolean {
   return wholePence(amount) <= wholePence(limit)
+}
+
+/**
+ * How far `amount` overshoots `limit`, in pounds to the penny, or 0 when it
+ * fits. Worked from the same whole pence as `fitsWithin`, so the two can
+ * never disagree: this is above zero exactly when `fitsWithin` is false.
+ * Every "£X more than your spare cash" and the result's "Close the gap" panel
+ * read it, so a verdict and the gap it names are the same money (#443).
+ */
+export function shortfallOf(amount: number, limit: number): number {
+  return Math.max(0, wholePence(amount) - wholePence(limit)) / 100
 }
 
 /**

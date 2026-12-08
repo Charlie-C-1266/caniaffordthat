@@ -1,4 +1,4 @@
-import { fmt, addMonths, fitsWithin } from './calculations'
+import { fmt, addMonths, fitsWithin, shortfallOf } from './calculations'
 import { AFFORDABILITY_MONTHS_CAP, fitReading, type FitReadingInput } from './affordability'
 import type { RateMode } from '../state/types'
 
@@ -99,8 +99,8 @@ const savingMoreEachMonth = (rateMode: RateMode) => (rateMode === 'percent' ? 's
  * `commitmentFitSub`, the emergency fund's goal-date shortfall, and the
  * reversible saving the pause hints quote — which `pausingWouldClose` has
  * already established is above zero, and where "paused the £0/month you
- * currently save" would be just as nonsensical. The salary flip's take-home
- * shortfall uses it too (#358).
+ * currently save" would be just as nonsensical. The "Close the gap" panel's
+ * monthly gap uses it too (#358, #443).
  */
 export const fmtAtLeastOnePound = (n: number) => fmt(Math.max(1, n))
 
@@ -153,7 +153,8 @@ export function pauseOtherSavingHint(shortfall: number, regularSaving: number): 
  */
 export function commitmentFitSub({ contribution, spareCash, takeHome, regularSaving }: FitCopyInput): string {
   if (!fitsWithin(contribution, spareCash)) {
-    const shortfall = contribution - spareCash
+    // To the penny, as the "Close the gap" panel reads it, so the two name the same figure (#443).
+    const shortfall = shortfallOf(contribution, spareCash)
     return `${fmt(contribution)}/month is ${fmtAtLeastOnePound(shortfall)} more than your spare cash.${pauseSavingHint(shortfall, regularSaving)}`
   }
   const { band, shareOfTakeHome } = fitReading({ contribution, spareCash, takeHome })
@@ -245,7 +246,7 @@ function emergencyCopy(c: CopyContext): ResultCopy {
     if (c.fits) {
       verdictSub = cushionFitSub(c)
     } else {
-      const shortfall = c.contribution - c.spareCash
+      const shortfall = shortfallOf(c.contribution, c.spareCash)
       // The pause hint was deliberately kept off this flow when it was
       // introduced: "pause your saving in order to build a savings cushion"
       // reads as self-contradictory. It belongs here after all, because on

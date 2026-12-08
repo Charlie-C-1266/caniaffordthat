@@ -27,8 +27,8 @@ describe('TotalRow', () => {
   })
 
   it('passes a text kind through to BreakdownRow', () => {
-    // SalaryFlip's bottom line is the one total whose value is prose rather
-    // than a figure ("£1,200 to spare"), so it has to be able to wrap.
+    // A total whose value is prose rather than a figure ("£1,200 to spare",
+    // as the salary panel #443 replaced had) has to be able to wrap.
     const wrapping = render(<TotalRow label="YOU CAN COVER IT" value="£1,200 to spare" kind="text" />).container.innerHTML
     const row = render(<BreakdownRow label="YOU CAN COVER IT" value="£1,200 to spare" kind="text" total />).container.innerHTML
 

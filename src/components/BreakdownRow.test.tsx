@@ -145,7 +145,7 @@ describe('BreakdownRow', () => {
   })
 
   // GOAL and CAR read `<name> — £<price>`, as long as the name the user typed,
-  // and SalaryFlip's bottom line is prose. Holding those to one line pushed
+  // and a total can be prose too (#355). Holding those to one line pushed
   // them out of the card — a GOAL value of "2019 Volkswagen Golf 1.5 TSI Life
   // — £14,750" measured 174px past the box's right edge at 320px (#301) — so
   // they wrap. #355 then found the wrapping value squeezing the label into
@@ -181,7 +181,7 @@ describe('BreakdownRow', () => {
     })
 
     it.each(cases)('drops the value under the label when it has too little room beside it, on %s', (_name, element) => {
-      // SalaryFlip's "MORE TAKE-HOME NEEDED" leaves its value a few characters
+      // A label as long as "MORE TAKE-HOME NEEDED" leaves its value a few characters
       // on a phone. Rather than wrap into a column that narrow, the value asks
       // for 10ch beside the label, and takes a line of its own when it can't
       // have it — kept close under the label, so the two still read as a row.

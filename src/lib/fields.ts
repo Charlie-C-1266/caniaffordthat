@@ -32,7 +32,7 @@ const DISPLAYABLE_NUMBER = /^(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/
  * so `?itemPrice=1e308` wrote a 300-digit figure that `fmt` padded with
  * thousands separators. Three result spans ended around x = 3,160px on a
  * 375px viewport, and because the page doesn't scroll sideways the numbers
- * were simply cut off mid-figure. The salary flip compounded it, quoting a
+ * were simply cut off mid-figure. The old salary panel compounded it, quoting a
  * "£75,471,698,113,207,540,000,000,…  pay rise". It is the same failure the
  * unbounded `itemName` had before #127, and the same answer: a bound the
  * layout can live with.

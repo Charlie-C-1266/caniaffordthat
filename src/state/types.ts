@@ -55,8 +55,8 @@ export interface CalculatorState {
   /** Salary mode only: annual gross salary the user typed, from which `takeHome` is computed. */
   grossSalary: string
   // --- Pay profile: what comes off a salary besides income tax and NI ---
-  // Salary mode works take-home out under these; the "what salary would this
-  // take?" panel uses them in both modes (see lib/payProfile.ts).
+  // Salary mode works take-home out under these; the "Close the gap" panel's
+  // pay rise uses them in both modes (see lib/payProfile.ts).
   /** The undergraduate student loan plan being repaid, or `'none'`. */
   studentPlan: StudentLoanPlan | 'none'
   /** True when repaying a Postgraduate Loan, on top of any plan. */
